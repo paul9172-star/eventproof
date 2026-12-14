@@ -282,11 +282,11 @@ steps:
 | 항목 | 결과 |
 |---|---|
 | **CI·배포** | Actions 셀프 테스트 초록 · PR sticky 코멘트 ✅→❌→✅ 갱신(코멘트 1개 유지) · fork PR은 코멘트만 스킵하고 게이트 유지 · 소비자 저장소 `@v0` 실행 · npm `eventproof@0.1.0` 배포·`npx` 실행 |
-| **테스트 85개** | 판정 14 · 어댑터 17 · 실 SDK 픽스처 11 · E2E 17 · CI 9 · record 5 · PII 5 · 세션 4 · 스텁 3 — 로컬 40회 반복 불일치 0회(CI 러너 flaky율로 일반화 불가) |
-| **실 SDK 패킷 4종** | gtag.js · Amplitude 2.55.0 · Mixpanel 2.87.0/2.7.0 · Meta Pixel 2.9.447 — 공식 SDK + 가짜 ID로 캡처, 벤더 전송 0건 |
-| **공개 사이트 실측** | 52곳 — GA4 패킷 16건 디코딩 100%(이벤트 17건) · DoubleClick 경유 collect 미매칭 발견·수정 · 70곳 시도, 접근 불가·로드 실패 18곳 제외 |
+| **테스트** | **85개 통과** — 판정 14 · 어댑터 17 · 실 SDK 픽스처 11 · E2E 17 · CI 9 · record 5 · PII 5 · 세션 4 · 스텁 3 · 로컬 40회 반복 불일치 0회(CI 러너 flaky율로 일반화 불가) |
+| **실 SDK 패킷** | **4종** — gtag.js · Amplitude 2.55.0 · Mixpanel 2.87.0/2.7.0 · Meta Pixel 2.9.447, 공식 SDK + 가짜 ID로 캡처(벤더 전송 0건) |
+| **공개 사이트 실측** | **52곳** — GA4 패킷 16건 디코딩 **100%**(이벤트 17건) · DoubleClick 경유 collect 미매칭 발견·수정 · 70곳 시도, 접근 불가·로드 실패 18곳 제외 |
 | **언로드 비콘·M3** | pagehide `sendBeacon` route bypass를 localStorage stash 회수+중복 제거로 잡아 URLSearchParams·Blob 본문 E2E 검증 · `goto` 없이 종료만으로 언로드 이벤트 검사 · M3 스텁 모드 중복 계상 0 |
-| **로그인·PII** | `storage_state`·`login` 스텝 E2E(`/login`→`/mypage`) · 세션 만료 의심 표시 · PII 마스킹을 산출물 전체에 적용(판정은 원본) · 스크린샷 입력값 블러+투명 |
+| **로그인·PII** | `storage_state`·`login` 스텝 E2E(demo-shop `/login`→`/mypage`) · 세션 만료 의심 표시 · PII 마스킹을 산출물 전체에 적용(판정은 원본) · 스크린샷 입력값 블러+투명 |
 | **gtag demo** | wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건 |
 
 <details>
@@ -301,9 +301,13 @@ steps:
 
 **외부 실측** — Amplitude·Mixpanel 실전 패킷은 미관찰이고, 택소노미가 없어 판정이 아닌 관찰 수준입니다. 상세: [`docs/external-field-test.md`](docs/external-field-test.md)
 
-**언로드 비콘** — 시나리오가 끝나면 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수합니다. `capture.unload_flush: false`로 끌 수 있고, blocked/infra 시나리오에서는 생략합니다. M3는 `capture.mode: stub`.
+**언로드 비콘** — pagehide `sendBeacon` route bypass를 재현한 뒤 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문을 회수하는 것을 E2E로 검증했습니다. 시나리오가 끝나면 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수합니다. `capture.unload_flush: false`로 끌 수 있고, blocked/infra 시나리오에서는 생략합니다. M3는 `capture.mode: stub`.
 
-**로그인·PII** — `storage_state`의 상대경로는 설정 파일이 있는 디렉터리 기준이고, 파일이 없거나 형식이 틀리면 설정 오류로 멈춥니다. `login` 스텝은 `env:` 환경변수 참조만 허용하고 YAML 평문 비밀번호는 거부하며, 자격증명 값은 오류·리포트·이벤트 데이터에 남기지 않습니다. 세션 만료 표시는 원래 로그인 화면을 검사하는 시나리오·결제 비밀번호 필드 같은 오탐 케이스에서 제외함을 E2E로 확인했습니다. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용하고 판정은 원본으로 하며, 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
+**로그인 상태·login 스텝** — `storage_state`의 상대경로는 설정 파일이 있는 디렉터리 기준이고, 파일이 없거나 형식이 틀리면 설정 오류로 멈춥니다. `login` 스텝은 `env:` 환경변수 참조만 허용하고 YAML 평문 비밀번호는 거부하며, 자격증명 값은 오류·리포트·이벤트 데이터에 남기지 않습니다.
+
+**세션 만료 표시** — 원래 로그인 화면을 검사하는 시나리오·결제 비밀번호 필드 같은 오탐 케이스는 제외함을 E2E로 확인했습니다.
+
+**PII 마스킹** — 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용하고 판정은 원본으로 합니다. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
 
 **gtag demo** — SDK는 실행 시 CDN에서 받아 메모리 캐시합니다(오프라인이면 `EVENTPROOF_GTAG_FILE`). 러너 없이 직접 열지 마세요.
 
@@ -317,7 +321,7 @@ steps:
 - **브라우저 밖 영역** — GA4 커스텀 디멘션 등록 여부·모바일 앱·서버사이드 이벤트(Conversions API 포함)는 판정하지 않습니다. 마케팅 픽셀은 Meta Pixel만 지원합니다.
 - **종료 플러시** — `capture.unload_flush`가 기본 켜짐이라 페이지를 실제로 떠나 SDK 이탈 이벤트(engagement 등)가 함께 잡힐 수 있고, 알려진 자동 이벤트는 `W400` 허용 목록으로 뺍니다(blocked/infra 시나리오는 플러시 안 함).
 - **SDK 형식 변화** — 버전 차이나 미캡처 기능(예: Amplitude receipt 검증)은 조용히 넘기지 않고 `I900`+"신뢰할 수 없음"으로 남깁니다.
-- **인증·개인정보 한계** — 캡차·2FA·소셜 로그인은 범위 밖(`storage_state` 사용), 세션 만료 감지는 로그인 화면 휴리스틱, PII 마스킹은 패턴 기반입니다.
+- **인증·개인정보 한계** — 캡차·2FA·소셜 로그인은 자동화 범위 밖(`storage_state` 사용), 세션 만료 감지는 로그인 화면 휴리스틱, PII 마스킹은 패턴 기반입니다.
 - **스마트 웨이트 상한** — 후속 이벤트 배치 지연은 기본 상한 8초까지 기다리므로 수동 대기 스텝이 필요 없고, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
 
 <details>
