@@ -15,12 +15,31 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 57개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 63개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
 
 자기 프로젝트에 붙일 때는 `.eventproof.yaml` 하나를 쓰면 됩니다. 형식은 [examples/demo-shop.eventproof.yaml](examples/demo-shop.eventproof.yaml) 참고.
+
+## record로 초안 만들기
+
+시나리오를 손으로 쓰기 전에 페이지를 열어 실제 애널리틱스 이벤트를 덤프하고, 택소노미/시나리오 YAML 초안을 자동 생성할 수 있습니다.
+
+```bash
+# 비대화형: 로드 후 5초 관찰하고 클릭까지 실행
+npx eventproof record http://127.0.0.1:3000/checkout \
+  --out .eventproof.yaml --wait-ms 5000 --click '[data-testid=pay-button]'
+
+# 수동 탐색: 브라우저에서 직접 클릭하고, 끝나면 터미널에서 Enter
+npx eventproof record http://127.0.0.1:3000 --headed --out .eventproof.yaml
+```
+
+- GA4/Amplitude/Mixpanel 중 가장 많이 관찰된 provider를 자동 선택합니다(`--provider`로 고정 가능). 다른 provider 이벤트는 덤프에는 보이지만 초안에서는 제외됐다고 알려줍니다. `custom`은 기존 매핑 설정이 필요해 자동 감지 대상이 아닙니다.
+- 관찰된 이벤트 이름·속성 존재 여부·타입·발사 횟수로 `required`/`optional`, `min_fires`/`max_fires`를 추론합니다. 1회 탐색 기준 초안이므로 의도한 택소노미인지 검토 후 커밋하세요.
+- 수동 클릭은 `data-testid`·`id`·`aria-label`·`name` 우선 셀렉터로 기록합니다. 입력값 자체는 기록하지 않습니다.
+- 애널리틱스 요청은 route 인터셉트와 전송 후킹으로 가로채 실제 벤더로 보내지 않습니다. 출력 파일이 이미 있으면 `--force` 없이는 덮어쓰지 않습니다.
+- 로그인 뒤 화면은 `--storage-state auth.json`으로 탐색할 수 있습니다.
 
 ```bash
 node dist/cli.js run --config .eventproof.yaml --reporter cli,html,json
@@ -154,7 +173,7 @@ exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프
 
 원 명세(상세 기획·개발서 v1.0)는 B1(버튼 가려짐)을 `E100 MISSING` + 스크린샷으로 처리했습니다. 구현에서는 이를 **`E010 CLICK_BLOCKED` 별도 실행/UI 차단 오류로 분리**했습니다. 쿠키 배너에 가려 버튼이 안 눌렸는데 "purchase 이벤트 누락"이라고 뜨면 개발자가 트래킹 코드만 뒤지며 헛고생하기 때문입니다. E010이 발생한 시나리오에서는 같은 원인의 E100을 중복 보고하지 않고, 리포트에 "다른 요소에 가려 클릭 불가 + 가린 요소 + 스크린샷"을 찍으며, 데이터 결함이 없을 때 exit code는 1이 아닌 3입니다.
 
-처음에는 명세 Phase 1+2로 한정했고(core 판정 엔진 + 어댑터 4종 + 헤드리스 캡처 + demo-shop 5종 검출 + HTML 리포트 + CLI 표), 이후 Phase 3(CI 연결: GitHub Action, sticky PR 코멘트, 기준선 diff)를 추가했습니다. `record`/`doctor`/`explain` 명령과 모드 B(Playwright fixture)는 여전히 제외 상태입니다.
+처음에는 명세 Phase 1+2로 한정했고(core 판정 엔진 + 어댑터 4종 + 헤드리스 캡처 + demo-shop 5종 검출 + HTML 리포트 + CLI 표), 이후 Phase 3(CI 연결: GitHub Action, sticky PR 코멘트, 기준선 diff)를 추가했습니다. 이후 `record` 명령(페이지 탐색 → 이벤트 덤프 → YAML 초안)을 추가했습니다. `doctor`/`explain` 명령과 모드 B(Playwright fixture)는 여전히 제외 상태입니다.
 
 ## 구조
 
@@ -167,7 +186,8 @@ src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch �
 src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
 src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
 action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
-src/cli.ts     run / adapters
+src/record/    record: 페이지 탐색·이벤트 덤프·택소노미/시나리오 YAML 초안 생성
+src/cli.ts     run / record / adapters
 demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰 (+실제 gtag.js 연동판 /gtag-*)
 examples/      demo-shop용 택소노미 YAML
 test/          어댑터 디코딩 · 실 SDK 패킷 픽스처 · 판정 엔진 · demo-shop E2E
@@ -189,7 +209,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
 
 ### 남은 한계
-- 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다.
+- 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다. `record`로 실제 탐색에서 초안을 만들 수 있지만, 탐색하지 않은 경로는 여전히 검사 범위 밖입니다.
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
 - 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수 불가 — 언로드 이벤트는 `goto` 스텝으로 떠나며 검사하세요.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.

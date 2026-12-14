@@ -9,13 +9,27 @@ import { renderCli, renderHtml, renderJson } from './report/report';
 import { diffBaseline, makeBaseline, parseBaseline } from './ci/baseline';
 import { renderPrComment } from './ci/pr-comment';
 import { prNumberFromEnv, upsertPrComment } from './ci/github';
-import { maskText } from './core/mask';
+import { maskText, maskValue } from './core/mask';
+import { recordPage, RecordProvider } from './record/record';
+import * as readline from 'node:readline';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const flag = (name: string) => process.argv.includes(name);
+function argsAll(name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < process.argv.length; i++) {
+    const value = process.argv[i]!;
+    if (value === name && process.argv[i + 1]) out.push(process.argv[++i]!);
+    else if (value.startsWith(`${name}=`)) out.push(value.slice(name.length + 1));
+  }
+  return out;
+}
+function argValue(name: string): string | undefined {
+  return arg(name) ?? argsAll(name)[0];
+}
 
 async function main(): Promise<number> {
   const cmd = process.argv[2];
@@ -28,11 +42,62 @@ async function main(): Promise<number> {
     ].join('\n'));
     return 0;
   }
+  if (cmd === 'record') {
+    const positional = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : undefined;
+    const url = positional ?? argValue('--url');
+    if (!url) throw new ConfigError('사용법: eventproof record <url> [--out .eventproof.yaml] [--wait-ms 5000] [--click <selector>] [--provider auto|ga4|amplitude|mixpanel] [--headed] [--storage-state auth.json] [--force]');
+    const providerArg = argValue('--provider') ?? 'auto';
+    if (!['auto', 'ga4', 'amplitude', 'mixpanel'].includes(providerArg)) {
+      throw new ConfigError(`--provider는 auto|ga4|amplitude|mixpanel 중 하나여야 합니다 (실제: ${providerArg}). custom은 기존 설정이 필요해 record 자동 감지 대상이 아닙니다`);
+    }
+    const waitArg = argValue('--wait-ms') ?? argValue('--wait');
+    const waitMs = waitArg === undefined ? undefined : Number(waitArg);
+    if (waitMs !== undefined && (!Number.isFinite(waitMs) || waitMs < 0)) {
+      throw new ConfigError(`--wait-ms는 0 이상의 숫자여야 합니다 (실제: ${waitArg})`);
+    }
+    const out = argValue('--out') ?? '.eventproof.yaml';
+    if (fs.existsSync(out) && !flag('--force')) {
+      throw new ConfigError(`출력 파일이 이미 있습니다: ${out} (덮어쓰려면 --force)`);
+    }
+    const headed = flag('--headed');
+    const manual = headed && waitMs === undefined && process.stdin.isTTY;
+    console.log(`record    ${maskText(url)}${headed ? ' (브라우저에서 탐색하세요)' : ''}`);
+    console.log('          애널리틱스 요청은 가로채 벤더로 전송하지 않습니다.');
+    const result = await recordPage({
+      url,
+      waitMs,
+      clicks: argsAll('--click'),
+      provider: providerArg as RecordProvider | 'auto',
+      headed,
+      storageState: argValue('--storage-state'),
+      onEvent: (event) => {
+        console.log(`  [${event.provider}] ${event.name} ${JSON.stringify(maskValue(event.properties))}`);
+      },
+      waitForFinish: manual ? async () => {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        try {
+          await new Promise<void>((resolve) => rl.question('탐색이 끝나면 Enter를 누르세요. ', () => resolve()));
+        } finally { rl.close(); }
+      } : undefined,
+    });
+    fs.writeFileSync(out, result.yaml);
+    console.log(`provider  ${result.provider} (관찰 이벤트 ${result.events.length}건, 클릭 ${result.clicks.length}건)`);
+    if (result.excludedEvents.length) {
+      console.log(`제외      다른 provider 이벤트 ${result.excludedEvents.length}건은 초안에 넣지 않았습니다 (--provider로 선택 가능)`);
+    }
+    if (result.decodeErrors.length) console.log(`디코딩 실패 ${result.decodeErrors.length}건은 초안에 넣지 않았습니다`);
+    if (result.events.length === 0) console.log('주의      관찰된 애널리틱스 이벤트가 없어 빈 택소노미 초안을 만들었습니다');
+    console.log(`초안      ${maskText(out)}`);
+    console.log(`다음      eventproof run --config ${maskText(out)}`);
+    return 0;
+  }
   if (cmd !== 'run') {
     console.log('사용법: eventproof run --config .eventproof.yaml [--base-url URL] [--scenario id] [--tag smoke]');
     console.log('         [--reporter cli,html,json] [--out report.html] [--json-out result.json]');
     console.log('         [--baseline eventproof-baseline.json|auto] [--update-baseline]');
     console.log('         [--pr-comment] [--artifact-url URL]   # 토큰/PR은 GITHUB_TOKEN·GITHUB_REPOSITORY·이벤트에서 읽음');
+    console.log('       eventproof record <url> [--out .eventproof.yaml] [--wait-ms 5000] [--click <selector>]');
+    console.log('         [--provider auto|ga4|amplitude|mixpanel] [--headed] [--storage-state auth.json] [--force]');
     console.log('       eventproof adapters');
     return cmd ? 2 : 0;
   }

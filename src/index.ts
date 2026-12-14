@@ -10,3 +10,5 @@ export type { Baseline, BaselineDiff, BaselineEntry } from './ci/baseline';
 export { renderPrComment, findStickyComment, PR_COMMENT_MARKER } from './ci/pr-comment';
 export { upsertPrComment, prNumberFromEnv } from './ci/github';
 export { maskText, maskUrl, maskValue, maskPreview, isSensitiveKey } from './core/mask';
+export { recordPage, buildRecordDraft } from './record/record';
+export type { RecordOptions, RecordResult, RecordedClick, RecordProvider, RecordDraftInput } from './record/record';
