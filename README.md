@@ -19,11 +19,7 @@ AI 코드 리뷰·정적 분석이 원리적으로 못 보는 층(런타임 DOM,
 
 배포 전(PR 단계) 데이터 계측을 맡는 3부작의 마지막 조각입니다 — **Screenpin**(개발 후 화면 QA) · **EventProof**(배포 전 데이터 계측) · **Marginproof**(출시 후 원가). "화면이 안 깨졌는지 → 데이터가 제대로 쌓이는지 → 그게 돈을 남기는지."
 
-<p align="center"><sub>
-
-<a href="#빠른-시작">빠른 시작</a> · <a href="#ci에-붙이기">CI 연동</a> · <a href="#판정-코드">판정 코드</a> · <a href="#검증-완료">검증 완료</a> · <a href="#지원-범위와-동작-방식">지원 범위</a> · <a href="#문서">문서</a>
-
-</sub></p>
+<p align="center"><sub><a href="#빠른-시작">빠른 시작</a> · <a href="#ci에-붙이기">CI 연동</a> · <a href="#판정-코드">판정 코드</a> · <a href="#검증-완료">검증 완료</a> · <a href="#지원-범위와-동작-방식">지원 범위</a> · <a href="#문서">문서</a></sub></p>
 
 <p align="center">
   <img src="docs/images/pr-comment.png" alt="PR sticky 코멘트 — 통과했을 때와 신규 결함이 있을 때" width="100%">
