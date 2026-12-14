@@ -32,6 +32,15 @@ test('ga4: en 없는 config hit은 버린다', () => {
   assert.deepEqual(ga4Adapter.decode(req('https://www.google-analytics.com/g/collect?v=2&tid=G-X&_p=1')), []);
 });
 
+test('ga4: stats.g.doubleclick.net 경유 collect도 매칭 (외부 실전 관찰)', () => {
+  const configHit = req('https://stats.g.doubleclick.net/g/collect?v=2&tid=G-X&cid=1.2');
+  assert.ok(ga4Adapter.matches(configHit));
+  assert.deepEqual(ga4Adapter.decode(configHit), []);
+  assert.equal(ga4Adapter.decodeError!(configHit), null);
+  const [e] = ga4Adapter.decode(req('https://stats.g.doubleclick.net/g/collect?v=2&tid=G-X&en=page_view'));
+  assert.equal(e!.name, 'page_view');
+});
+
 test('ga4: 문자열 금액은 ep.value로 남는다(B2 재현)', () => {
   const [e] = ga4Adapter.decode(req('http://127.0.0.1:4173/g/collect?en=purchase', 'ep.value=24%2C000%EC%9B%90'));
   assert.equal(e!.properties.value, '24,000원');

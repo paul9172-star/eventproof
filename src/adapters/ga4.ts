@@ -1,7 +1,10 @@
 import { Adapter, CapturedRequest, DecodedEvent } from '../core/types';
 import { bodyText } from './decode';
 
-const HOSTS = ['www.google-analytics.com', 'region1.google-analytics.com', 'analytics.google.com'];
+// stats.g.doubleclick.net: 광고 연동 시 GA4 collect가 이 호스트로도 나간다
+// (2026-12-14 외부 실전 측정에서 Kubernetes·Duolingo·프로그래머스에서 관찰).
+// en 없는 config/ads hit 형태가 많으며, 그 경우 decode는 []·decodeError는 null이다.
+const HOSTS = ['www.google-analytics.com', 'region1.google-analytics.com', 'analytics.google.com', 'stats.g.doubleclick.net'];
 
 /**
  * GA4 g/collect 디코더.
