@@ -9,3 +9,4 @@ export { fingerprint, makeBaseline, parseBaseline, diffBaseline } from './ci/bas
 export type { Baseline, BaselineDiff, BaselineEntry } from './ci/baseline';
 export { renderPrComment, findStickyComment, PR_COMMENT_MARKER } from './ci/pr-comment';
 export { upsertPrComment, prNumberFromEnv } from './ci/github';
+export { maskText, maskUrl, maskValue, maskPreview, isSensitiveKey } from './core/mask';

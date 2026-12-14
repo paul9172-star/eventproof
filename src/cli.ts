@@ -9,6 +9,7 @@ import { renderCli, renderHtml, renderJson } from './report/report';
 import { diffBaseline, makeBaseline, parseBaseline } from './ci/baseline';
 import { renderPrComment } from './ci/pr-comment';
 import { prNumberFromEnv, upsertPrComment } from './ci/github';
+import { maskText } from './core/mask';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -58,7 +59,7 @@ async function main(): Promise<number> {
   if (flag('--update-baseline')) {
     const out = baselinePath ?? 'eventproof-baseline.json';
     fs.writeFileSync(out, JSON.stringify(makeBaseline(judged.findings), null, 2) + '\n');
-    console.log(`기준선    ${out} (${judged.findings.length}건 기록)`);
+    console.log(`기준선    ${maskText(out)} (${judged.findings.length}건 기록)`);
   } else if (baselinePath && fs.existsSync(baselinePath)) {
     let baseline;
     try {
@@ -71,7 +72,7 @@ async function main(): Promise<number> {
     knownCount = diff.knownFindings.length;
     resolvedCount = diff.resolvedCount;
   } else if (baselinePath && baselineArg !== 'auto') {
-    console.log(`기준선    ${baselinePath} 없음 — 전체 결함을 신규로 취급합니다 (--update-baseline으로 생성)`);
+    console.log(`기준선    ${maskText(baselinePath)} 없음 — 전체 결함을 신규로 취급합니다 (--update-baseline으로 생성)`);
   }
 
   const exitCode = exitCodeFor(spec, findings, runs);
@@ -87,12 +88,12 @@ async function main(): Promise<number> {
   if (reporters.includes('html')) {
     const out = arg('--out') ?? 'eventproof-report.html';
     fs.writeFileSync(out, renderHtml(data));
-    console.log(`리포트    ${out}`);
+    console.log(`리포트    ${maskText(out)}`);
   }
   if (reporters.includes('json')) {
     const out = arg('--json-out') ?? 'eventproof-result.json';
     fs.writeFileSync(out, renderJson(data));
-    console.log(`JSON      ${out}`);
+    console.log(`JSON      ${maskText(out)}`);
   }
   if (flag('--pr-comment')) {
     const failedScenarioCount = runs.filter(
@@ -113,14 +114,14 @@ async function main(): Promise<number> {
     });
     // 코멘트 실패(포크 PR 등)는 실행을 실패로 만들지 않는다 (명세 §6.4-6)
     console.log(result.status === 'skipped'
-      ? `PR 코멘트 스킵: ${result.reason}`
+      ? `PR 코멘트 스킵: ${maskText(result.reason)}`
       : `PR 코멘트 ${result.status === 'created' ? '생성' : '갱신'} (#${result.commentId ?? '?'})`);
   }
   return exitCode;
 }
 
 main().then((code) => { process.exitCode = code; }).catch((e) => {
-  if (e instanceof ConfigError) { console.error(`설정 오류(exit 2): ${e.message}`); process.exitCode = 2; }
-  else if (e instanceof InfraError) { console.error(`인프라 실패(exit 3): ${e.message}`); process.exitCode = 3; }
-  else { console.error(e); process.exitCode = 3; }
+  if (e instanceof ConfigError) { console.error(`설정 오류(exit 2): ${maskText(e.message)}`); process.exitCode = 2; }
+  else if (e instanceof InfraError) { console.error(`인프라 실패(exit 3): ${maskText(e.message)}`); process.exitCode = 3; }
+  else { console.error(maskText(e instanceof Error ? e.stack ?? e.message : e)); process.exitCode = 3; }
 });

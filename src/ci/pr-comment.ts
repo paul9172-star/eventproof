@@ -1,4 +1,5 @@
 import { Coverage, Finding } from '../core/types';
+import { maskText, maskUrl, maskValue } from '../core/mask';
 
 export const PR_COMMENT_MARKER = '<!-- eventproof-report -->';
 
@@ -22,7 +23,7 @@ export interface PrCommentData {
 const ICON = { error: '❌', warning: '⚠️', info: 'ℹ️' } as const;
 const MAX_TABLE_ROWS = 5;
 
-const cell = (s: unknown) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const cell = (s: unknown) => maskText(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 function row(f: Finding): string {
   const note = f.code === 'E010' ? ' (실행/UI 차단 — 데이터 결함 아님)' : '';
@@ -68,12 +69,12 @@ export function renderPrComment(d: PrCommentData): string {
       lines.push(`<details><summary>원본 패킷 (${cell(withPacket.scenarioId ?? '-')} · \`${cell(withPacket.event ?? '-')}\`)</summary>`);
       lines.push('');
       lines.push('```');
-      if (withPacket.evidence?.url) lines.push(withPacket.evidence.url);
-      if (withPacket.evidence?.bodyPreview) lines.push(withPacket.evidence.bodyPreview.slice(0, 500));
+      if (withPacket.evidence?.url) lines.push(maskUrl(withPacket.evidence.url));
+      if (withPacket.evidence?.bodyPreview) lines.push(maskText(withPacket.evidence.bodyPreview).slice(0, 500));
       lines.push('```');
       if (withPacket.expected !== undefined) {
         lines.push('');
-        lines.push(`기대: ${cell(typeof withPacket.expected === 'string' ? withPacket.expected : JSON.stringify(withPacket.expected))}${d.configPath ? ` (\`${d.configPath}\`)` : ''}`);
+        lines.push(`기대: ${cell(typeof withPacket.expected === 'string' ? withPacket.expected : JSON.stringify(maskValue(withPacket.expected)))}${d.configPath ? ` (\`${maskText(d.configPath)}\`)` : ''}`);
       }
       lines.push('</details>');
     }
@@ -87,7 +88,7 @@ export function renderPrComment(d: PrCommentData): string {
   lines.push(
     `커버리지 **${d.coverage.covered}/${d.coverage.total} (${(d.coverage.ratio * 100).toFixed(1)}%)** · 소요 ${(d.durationMs / 1000).toFixed(0)}s` +
     (baselineNote ? ` · ${baselineNote}` : '') +
-    (d.artifactUrl ? ` · [HTML 리포트 열기](${d.artifactUrl})` : ''),
+    (d.artifactUrl ? ` · [HTML 리포트 열기](${maskUrl(d.artifactUrl)})` : ''),
   );
   lines.push('');
   lines.push(`<sub>이 코멘트는 갱신됩니다. 규칙: \`fail_on: ${d.failOn}\` · exit ${d.exitCode}</sub>`);

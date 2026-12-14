@@ -1,4 +1,5 @@
 import { Finding } from '../core/types';
+import { maskText } from '../core/mask';
 
 /**
  * 기준선(baseline) — "이미 알고 있는 결함" 목록.
@@ -41,12 +42,12 @@ export interface BaselineDiff {
  * 파라미터 이름처럼 작은따옴표로 감싼 식별자는 결함의 정체성이라 남긴다.
  */
 export function fingerprint(f: Finding): string {
-  const normalized = f.message
+  const normalized = maskText(f.message)
     .replace(/"[^"]*"/g, '""')
     .replace(/\d[\d,.]*/g, '#')
     .replace(/\s+/g, ' ')
     .trim();
-  return [f.code, f.scenarioId ?? '-', f.event ?? '-', normalized].join('|');
+  return [f.code, maskText(f.scenarioId ?? '-'), maskText(f.event ?? '-'), normalized].join('|');
 }
 
 export function makeBaseline(findings: Finding[], now: Date = new Date()): Baseline {
@@ -56,7 +57,7 @@ export function makeBaseline(findings: Finding[], now: Date = new Date()): Basel
     const fp = fingerprint(f);
     if (seen.has(fp)) continue;
     seen.add(fp);
-    entries.push({ fingerprint: fp, code: f.code, scenarioId: f.scenarioId, event: f.event, message: f.message });
+    entries.push({ fingerprint: fp, code: f.code, scenarioId: f.scenarioId ? maskText(f.scenarioId) : null, event: f.event ? maskText(f.event) : null, message: maskText(f.message) });
   }
   entries.sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
   return { version: 1, generatedAt: now.toISOString(), findings: entries };

@@ -7,6 +7,7 @@ import {
   NormalizedEvent, Scenario, ScenarioRun, Spec, StepResult,
 } from '../core/types';
 import { validateStorageState } from '../core/spec';
+import { maskPreview, maskUrl } from '../core/mask';
 import { startStubServer, StubServer } from './stub';
 import { ga4Adapter } from '../adapters/ga4';
 import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../adapters/others';
@@ -50,12 +51,7 @@ export interface RunOutput {
   stubUrl?: string;
 }
 
-const MASK_KEYS = ['uid', 'email', 'phone', 'user_id', 'distinct_id'];
-export function maskPreview(s: string): string {
-  let out = s;
-  for (const k of MASK_KEYS) out = out.replace(new RegExp(`(${k}=)[^&\\s"]+`, 'gi'), '$1***');
-  return out.slice(0, 500);
-}
+export { maskPreview } from '../core/mask';
 
 export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: string[]; screenshotDir?: string } = {}): Promise<RunOutput> {
   // parseSpec으로 직접 만든 spec도 파일 없음/형식 오류를 설정 오류로 잡는다 (내용은 노출하지 않음)
@@ -143,7 +139,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         const decoded = adapter.decode(req);
         if (decoded.length === 0) {
           const reason = adapter.decodeError?.(req);
-          if (reason) decodeErrors.push({ requestId: req.id, url: req.url, reason, scenarioId: scenario.id });
+          if (reason) decodeErrors.push({ requestId: req.id, url: maskUrl(req.url), reason, scenarioId: scenario.id });
           return;
         }
         decoded.forEach((d, i) => {
@@ -157,7 +153,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           events.push({
             ...d, properties, provider: spec.provider, requestId: req.id, eventIndex: i,
             ts: req.ts, scenarioId: scenario.id, stepIndex: req.stepIndex,
-            rawUrl: req.url,
+            rawUrl: maskUrl(req.url),
             rawPreview: maskPreview(req.body?.toString('utf8') || new URL(req.url).search.slice(1)),
           });
         });

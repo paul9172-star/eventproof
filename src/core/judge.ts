@@ -2,6 +2,7 @@ import {
   Coverage, DecodeError, EventSpec, Finding, FindingCode, NormalizedEvent,
   Rule, ScenarioRun, Severity, Spec,
 } from './types';
+import { maskPreview, maskUrl } from './mask';
 
 const DEFAULT_SEVERITY: Record<FindingCode, Severity> = {
   E010: 'error', E100: 'error', E200: 'error', E201: 'error', E202: 'error',
@@ -123,7 +124,7 @@ export function judge(spec: Spec, runs: ScenarioRun[], events: NormalizedEvent[]
     findings.push(mk('I900', {
       scenarioId: de.scenarioId,
       message: `패킷을 해석하지 못했습니다: ${de.reason}`,
-      evidence: { requestId: de.requestId, url: de.url },
+      evidence: { requestId: de.requestId, url: maskUrl(de.url) },
     }));
   }
 
@@ -139,7 +140,7 @@ export function judge(spec: Spec, runs: ScenarioRun[], events: NormalizedEvent[]
 }
 
 function evidenceOf(e: NormalizedEvent) {
-  return { requestId: e.requestId, url: e.rawUrl, bodyPreview: e.rawPreview };
+  return { requestId: e.requestId, url: maskUrl(e.rawUrl), bodyPreview: maskPreview(e.rawPreview) };
 }
 
 function checkFires(scenarioId: string, name: string, evSpec: EventSpec, hits: NormalizedEvent[]): Finding[] {
