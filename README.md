@@ -18,6 +18,8 @@ npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 
 npm test                          # 단위 + 실 SDK 픽스처 + E2E 40개
 ```
 
+설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
+
 자기 프로젝트에 붙일 때는 `.eventproof.yaml` 하나를 쓰면 됩니다. 형식은 [examples/demo-shop.eventproof.yaml](examples/demo-shop.eventproof.yaml) 참고.
 
 ```bash
@@ -146,7 +148,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 ## 한계 (정직하게)
 
-- **실제 GitHub PR 실행 미검증**: Phase 3(Action·PR 코멘트·기준선)는 순수 함수 단위 테스트와 로컬 CLI 스모크(baseline 생성→재실행 exit 0, 토큰 없을 때 코멘트 스킵)로 검증했습니다. 실제 GitHub Actions 러너에서 PR을 열어 코멘트가 달리고 체크가 막히는 것까지는 아직 돌려보지 않았습니다. npm 배포도 준비만 됐고(`npm pack` 확인) 실제 publish는 하지 않았습니다.
+- **CI·배포 실검증 완료 (2026-12-14)**: 실제 GitHub Actions 셀프 테스트 초록, 실제 PR에서 sticky 코멘트 통과(✅)→결함 주입 시 ❌ 표로 갱신→원복 시 ✅ 재갱신(코멘트 1개 유지), fork PR에서는 코멘트만 스킵되고 게이트 판정 유지, 소비자 저장소에서 `uses: paul9172-star/eventproof@v0` 실행 성공, npm `eventproof@0.1.0` 배포와 `npx eventproof` 실행까지 확인했습니다. 로컬 반복 실행 40회(버그 설정 20회·클린 설정 20회)에서 exit code·검출 건수 불일치 0회였습니다. 다만 이는 로컬 단일 머신·demo-shop 기준 표본이라, CI 러너 환경의 flaky율로 일반화할 수는 없습니다.
 - **실 SDK 패킷 검증 범위 (2026-12-14 캡처)**: 공식 SDK를 로컬로 서빙하고 가짜 측정 ID/토큰으로 발사한 패킷을 route 인터셉트로 차단(벤더 전송 0건)해 캡처한 픽스처([test/fixtures/sdk-packets.json](test/fixtures/sdk-packets.json))로 어댑터를 검증합니다. 검증된 범위: gtag.js(버전 미공개, 캡처일 기준 최신)의 purchase(쿼리)·cart_view/price_check(배치 본문)·page_view/sign_up, @amplitude/analytics-browser 2.55.0의 identify+이벤트 2건 기본 배치(`/2/httpapi`), mixpanel-browser 2.87.0의 identify/purchase/cart_view(비배치·배치, `/track/` form `data=`JSON). 이 과정에서 Mixpanel 현행 기본형이 기존 가정(base64)과 달라 어댑터를 수정했습니다. 다만 SDK 버전이 바뀌거나 캡처하지 않은 기능(예: Amplitude revenue 객체, GA4 user_properties, Mixpanel 구형 클라이언트)에서는 형식이 다를 수 있고, 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다. 재캡처는 [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs) 참고.
 - **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
