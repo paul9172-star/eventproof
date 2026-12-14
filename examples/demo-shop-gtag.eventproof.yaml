@@ -1,0 +1,54 @@
+# EventProof 자가 검증용 택소노미 — 실제 공식 gtag.js 연동 demo-shop
+# 기존 wire 흉내판(demo-shop.eventproof.yaml)과 같은 버그 5종을 실제 SDK로 발사한다.
+# gtag.js는 서버가 실행 시점에 공식 CDN에서 받아 로컬 서빙(저장소에 없음),
+# 측정 ID는 가짜(G-FAKE000000), collect 요청은 러너가 인터셉트해 벤더 전송 0건.
+# 실행: npm run demo:serve (다른 터미널) 후
+#       node dist/cli.js run --config examples/demo-shop-gtag.eventproof.yaml
+version: 1
+base_url: "http://127.0.0.1:4173"
+provider: ga4
+measurement_ids: ["G-FAKE000000"]
+
+policy:
+  fail_on: error
+  undocumented: warn
+
+scenarios:
+  - id: gtag-checkout-blocked
+    path: "/gtag-checkout?bugs=1"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+    expect_events: [purchase]
+
+  - id: gtag-checkout-success
+    path: "/gtag-checkout?bugs=2,4,5"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+      - { action: wait_for, selector: "[data-testid=done]" }
+      - { action: wait_ms, ms: 6000 }  # gtag 배치 전송 대기
+    expect_events:
+      - { name: purchase, within_ms: 3000 }
+
+  - id: gtag-cart-open
+    path: "/gtag-cart?bugs=3"
+    steps:
+      - { action: wait_for, selector: "[data-testid=cart-list]" }
+      - { action: wait_ms, ms: 6000 }  # gtag 배치 전송 대기
+    expect_events: [view_cart]
+
+events:
+  purchase:
+    severity: error
+    max_fires: 1
+    min_fires: 1
+    required:
+      transaction_id: { type: string, non_empty: true }
+      value:          { type: number, min: 0 }
+      currency:       { type: string, enum: [KRW, USD] }
+      items:          { type: array, min_items: 1 }
+  view_cart:
+    severity: warning
+    max_fires: 1
+    min_fires: 1
+    required:
+      items: { type: array, min_items: 0 }

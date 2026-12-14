@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>demo-shop (실제 gtag.js)</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}
+button{background:#3182f6;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
+.cookie-banner{position:fixed;left:0;right:0;bottom:0;height:45vh;background:rgba(25,31,40,.96);color:#fff;padding:24px;z-index:50}
+</style>
+<!-- 실제 공식 gtag.js를 demo-shop 서버가 로컬로 서빙한다 (SDK 파일은 저장소에 없음).
+     측정 ID는 가짜(G-FAKE000000)이고, EventProof 러너가 collect 요청을
+     route 인터셉트로 가로채 204로 응답하므로 벤더 전송은 0건이다.
+     러너 없이 브라우저로 직접 열면 가짜 ID로 실제 벤더에 요청이 나갈 수 있으니
+     EventProof 시나리오로만 실행할 것. -->
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script>
+<script async src="/gtag.js"></script>
+<script>
+gtag('js', new Date());
+gtag('config', 'G-FAKE000000', { send_page_view: false });
+</script>
+</head><body>
+<div id="app"></div>
+<script>
+const bugs = new Set((new URLSearchParams(location.search).get('bugs') || '').split(',').filter(Boolean));
+const app = document.getElementById('app');
+const path = location.pathname;
+const items = [{ item_id: 'sku_9', item_name: 'Shoes', price: 24000, quantity: 1 }];
+
+if (path === '/gtag-cart') {
+  app.innerHTML = '<h1>장바구니 (gtag)</h1><div data-testid="cart-list">운동화 24,000원</div>';
+  gtag('event', 'view_cart', { items });
+  if (bugs.has('3')) gtag('event', 'view_cart', { items }); // B3 중복 발사
+} else { // /gtag-checkout
+  app.innerHTML = `<h1>결제 (gtag)</h1><p>합계 24,000원</p>
+    <button data-testid="pay-button">결제하기</button><p data-testid="done" hidden>결제가 완료되었습니다</p>`;
+  if (bugs.has('1')) { // B1 쿠키 배너가 결제 버튼을 가림
+    const banner = document.createElement('div');
+    banner.className = 'cookie-banner';
+    banner.textContent = '쿠키 사용에 동의하시겠습니까? (이 배너가 결제 버튼을 가립니다)';
+    document.body.appendChild(banner);
+    const btn = document.querySelector('[data-testid=pay-button]');
+    btn.style.position = 'fixed'; btn.style.bottom = '24px'; btn.style.left = '24px'; btn.style.zIndex = '1';
+  }
+  document.querySelector('[data-testid=pay-button]').addEventListener('click', () => {
+    const total = 24000;
+    const params = {
+      transaction_id: 'T-8841',
+      value: bugs.has('2') ? '24,000원' : total,              // B2 금액을 문자열로 전송
+      items,
+    };
+    if (!bugs.has('4')) params.currency = 'KRW';              // B4 currency 누락
+    gtag('event', 'purchase', params);
+    if (bugs.has('5')) gtag('event', 'purchase_done', { value: total }); // B5 옛 이벤트 잔존
+    document.querySelector('[data-testid=done]').hidden = false;
+  });
+}
+</script></body></html>

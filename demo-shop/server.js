@@ -5,15 +5,44 @@ const path = require('node:path');
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
 const html = fs.readFileSync(path.join(__dirname, 'index.html'));
+const gtagHtml = fs.readFileSync(path.join(__dirname, 'gtag.html'));
 
-const server = http.createServer((req, res) => {
+// 실제 공식 gtag.js는 저장소에 커밋하지 않는다(용량·라이선스·버전 고정 방지).
+// /gtag.js 요청 시점에 공식 CDN에서 받아 메모리에만 캐시해 로컬로 서빙한다.
+// 오프라인/CI에서는 EVENTPROOF_GTAG_FILE=<로컬 파일>로 대체할 수 있다.
+let gtagCache = null;
+async function loadGtag() {
+  if (gtagCache) return gtagCache;
+  if (process.env.EVENTPROOF_GTAG_FILE) {
+    gtagCache = fs.readFileSync(process.env.EVENTPROOF_GTAG_FILE);
+    return gtagCache;
+  }
+  const res = await fetch('https://www.googletagmanager.com/gtag/js?id=G-FAKE000000');
+  if (!res.ok) throw new Error(`gtag.js 다운로드 실패: HTTP ${res.status}`);
+  gtagCache = Buffer.from(await res.arrayBuffer());
+  return gtagCache;
+}
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   if (url.pathname === '/g/collect') { // 스텁 수집 엔드포인트 (EventProof가 가로채는 게 기본)
     req.resume();
     req.on('end', () => { res.writeHead(204).end(); });
     return;
   }
+  if (url.pathname === '/gtag.js') {
+    try {
+      const js = await loadGtag();
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(js);
+    } catch (e) {
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`gtag.js를 가져오지 못했습니다: ${e.message}\n오프라인이면 EVENTPROOF_GTAG_FILE에 로컬 gtag.js 경로를 지정하세요.`);
+    }
+    return;
+  }
+  const body = url.pathname.startsWith('/gtag-') ? gtagHtml : html;
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end(html);
+  res.end(body);
 });
 server.listen(port, '127.0.0.1', () => console.log(`demo-shop http://127.0.0.1:${port}`));

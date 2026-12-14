@@ -10,10 +10,11 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/adapters.test.js dist-test/test/sdk-fixtures.test.js dist-test/test/judge.test.js dist-test/test/ci.test.js dist-test/test/e2e.test.js dist-test/test/stub.test.js dist-test/test/mask.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/adapters.test.js dist-test/test/sdk-fixtures.test.js dist-test/test/judge.test.js dist-test/test/ci.test.js dist-test/test/e2e.test.js dist-test/test/stub.test.js dist-test/test/mask.test.js dist-test/test/gtag-demo.test.js",
     "demo": "npm run build && node dist/cli.js run --config examples/demo-shop.eventproof.yaml --reporter cli,html,json --out eventproof-report.html --json-out eventproof-result.json",
     "demo:serve": "node demo-shop/server.js",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "demo:gtag": "npm run build && node dist/cli.js run --config examples/demo-shop-gtag.eventproof.yaml --reporter cli,html,json --out eventproof-report-gtag.html --json-out eventproof-result-gtag.json"
   },
   "dependencies": {
     "playwright-core": "^1.49.0",

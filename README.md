@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 52개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 54개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -157,7 +157,7 @@ src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · J
 src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
 action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
 src/cli.ts     run / adapters
-demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰
+demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰 (+실제 gtag.js 연동판 /gtag-*)
 examples/      demo-shop용 택소노미 YAML
 test/          어댑터 디코딩 · 실 SDK 패킷 픽스처 · 판정 엔진 · demo-shop E2E
 tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤더 전송 0건)
@@ -177,7 +177,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드(`capture.mode: stub`)도 구현해 스텁으로 쏜 이벤트가 M1/M2 복사본과 중복 계상되지 않음을 E2E로 검증했습니다.
 - 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
 - 로그인(`storage_state`) 지원: 설정에 Playwright storage_state 파일 경로를 적으면 컨텍스트에 적용됩니다(상대경로는 설정 파일 기준, 파일 없음/형식 오류는 설정 오류). demo-shop `/mypage`(로그인 쿠키 없으면 `mypage_view` 누락 E100, 있으면 통과)로 E2E 검증했습니다. 단, 로그인 자체를 수행하는 기능은 없고, 만료된 세션은 로그인 화면으로 떨어져 누락으로 보입니다. PII 마스킹은 표시·저장 산출물(HTML·JSON·PR 코멘트·CLI 출력·baseline 파일) 전체에 적용됩니다: 판정은 원본으로 하되, 이메일·한국 전화번호·카드번호(Luhn 통과분)·주민번호 패턴, 토큰/시크릿·사용자 식별 키 이름의 값, URL 쿼리의 민감 파라미터와 userinfo, Authorization/JWT를 `***`로 가립니다. 단 패턴 기반이라 알려지지 않은 형식은 남을 수 있고, 스크린샷 이미지 안에 찍힌 개인정보는 마스킹하지 못합니다.
-- demo-shop은 GA4 wire 형식을 흉내 낸 정적 페이지입니다. 실제 SDK 연동 데모가 아닙니다.
+- demo-shop은 두 버전입니다: GA4 wire 형식을 흉내 낸 정적 페이지(기본, 버그 5종)와 실제 공식 gtag.js 연동판(`/gtag-checkout`·`/gtag-cart`, [examples/demo-shop-gtag.eventproof.yaml](examples/demo-shop-gtag.eventproof.yaml)). gtag.js 파일은 용량·라이선스·버전 고정 방지를 위해 저장소에 커밋하지 않고, demo-shop 서버가 실행 시점에 공식 CDN에서 받아 메모리에만 캐시해 로컬 서빙합니다(오프라인이면 `EVENTPROOF_GTAG_FILE`로 로컬 파일 지정, 못 받으면 해당 E2E는 skip). 측정 ID는 가짜(`G-FAKE000000`)이고 collect 요청은 러너 route 인터셉트가 가로채 벤더 전송 0건입니다. 단 러너 없이 gtag 페이지를 브라우저로 직접 열면 가짜 ID로 실제 벤더에 요청이 나갈 수 있으니 EventProof 시나리오로만 실행하세요. 실제 SDK에서도 버그 5종이 같은 코드(E010/E200/E201/E300/W400)로 검출되고 버그를 끄면 0건임을 E2E로 검증했습니다. 이 과정에서 gtag가 비이커머스 이벤트(`cart_view`)의 `items`를 버려 `view_cart`로 바꿨고, 후속 이벤트 배치 전송 지연 때문에 시나리오에 대기 스텝이 필요합니다.
 
 ## 라이선스
 
