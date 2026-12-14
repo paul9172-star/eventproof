@@ -182,6 +182,8 @@ export interface ScenarioRun {
   screenshotPath?: string;
   /** storage_state/login 맥락에서 기대 이벤트가 누락되고 로그인 화면 신호가 겹친 경우 */
   sessionExpirySuspect?: SessionExpirySuspect;
+  /** 종료 플러시(빈 페이지 이동으로 pagehide 비콘 회수)를 실제로 수행했는지 */
+  unloadFlushed?: boolean;
 }
 
 export interface Finding {

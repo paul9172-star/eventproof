@@ -355,6 +355,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         } catch { return; }
         const dismiss = (d: { dismiss: () => Promise<void> }) => { d.dismiss().catch(() => {}); };
         page.on('dialog', dismiss);
+        run.unloadFlushed = true;
         try {
           await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 5000 }).catch(() => {});
           await page.waitForTimeout(200);

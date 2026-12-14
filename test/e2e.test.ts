@@ -120,8 +120,10 @@ events:
 
 // 종료 플러시: goto 스텝 없이 시나리오가 끝나도, 컨텍스트를 닫기 전에 같은 origin
 // 빈 페이지로 이동해 pagehide 비콘을 발생시키고 stash에서 회수한다.
-// 빈 페이지는 route가 응답하므로 page_view 등 부작용 이벤트가 없어야 하고,
-// capture.unload_flush: false면 기존처럼 종료 비콘은 잡히지 않는다.
+// 빈 페이지는 route가 응답하므로 page_view 등 부작용 이벤트가 없어야 한다.
+// capture.unload_flush: false면 플러시 이동을 하지 않는다. 다만 컨텍스트 종료 시
+// pagehide 비콘이 route 인터셉트에 잡히는지는 Chromium 환경마다 달라(로컬은 우회,
+// CI는 포착) opt-out에서 비콘 유무 자체는 단정하지 않는다.
 test('E2E: goto 없이 종료만으로 언로드 비콘을 회수한다 (unload_flush opt-out 포함)', { timeout: 60000 }, async () => {
   const yaml = (capture: string) => `
 version: 1
@@ -162,13 +164,22 @@ events:
   assert.deepEqual(events.filter((e) => e.name !== 'session_end'), [], '종료 플러시 부작용 이벤트 없음');
   assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
   assert.equal(exitCodeFor(spec, findings, runs), 0);
+  assert.deepEqual(runs.map((r) => r.unloadFlushed), [true, true], '기본값에서는 종료 플러시 수행');
 
-  // opt-out: unload_flush: false면 종료 비콘은 회수되지 않아 E100
+  // opt-out: unload_flush: false면 플러시 이동 자체를 하지 않는다.
+  // 종료 비콘이 route에 잡히는 환경에서는 session_end가 캡처될 수도 있으므로
+  // 유무를 단정하지 않고, 판정이 캡처 결과와 일치하는지만 검증한다.
   const offSpec = parseSpec(yaml(', unload_flush: false'));
   const off = await runAll(offSpec);
-  assert.equal(off.events.filter((e) => e.name === 'session_end').length, 0, 'opt-out 시 session_end 없음');
+  assert.deepEqual(off.runs.map((r) => r.unloadFlushed ?? false), [false, false], 'opt-out 시 플러시 이동 없음');
   const offFindings = judge(offSpec, off.runs, off.events, off.decodeErrors).findings;
-  assert.deepEqual(offFindings.map((f) => f.code), ['E100', 'E100'], JSON.stringify(offFindings, null, 2));
+  const missing = ['unload-end-params', 'unload-end-blob']
+    .filter((id) => !off.events.some((e) => e.scenarioId === id && e.name === 'session_end'));
+  assert.deepEqual(
+    offFindings.map((f) => f.code),
+    missing.map(() => 'E100'),
+    `캡처 못 한 시나리오만 E100이어야 한다: ${JSON.stringify(offFindings, null, 2)}`,
+  );
 
   // 잘못된 옵션 값은 설정 오류
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
