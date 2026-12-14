@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
 import { chromium } from 'playwright-core';
-import { applyScreenshotInputMask, findChromium, runAll } from '../src/runner/runner';
+import { applyScreenshotInputMask, canonicalBodyKey, findChromium, runAll } from '../src/runner/runner';
 
 const PORT = 4187;
 let server: ChildProcess;
@@ -183,6 +183,74 @@ events:
 
   // 잘못된 옵션 값은 설정 오류
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
+});
+
+test('canonicalBodyKey: multipart↔urlencoded, JSON 키 순서, GA4 배치 줄 표기 차이를 흡수한다', () => {
+  const boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW';
+  const multipart = [
+    `--${boundary}`, 'Content-Disposition: form-data; name="ep.transport"', '', 'formdata',
+    `--${boundary}`, 'Content-Disposition: form-data; name="epn.value"', '', '1',
+    `--${boundary}--`, '',
+  ].join('\r\n');
+  assert.equal(
+    canonicalBodyKey(Buffer.from(multipart)),
+    canonicalBodyKey(Buffer.from('epn.value=1&ep.transport=formdata')),
+  );
+  assert.equal(
+    canonicalBodyKey(Buffer.from('{"b":2,"a":{"y":1,"x":2}}')),
+    canonicalBodyKey(Buffer.from('{ "a": { "x": 2, "y": 1 }, "b": 2 }')),
+  );
+  assert.notEqual(
+    canonicalBodyKey(Buffer.from('ep.transport=blob&epn.value=1')),
+    canonicalBodyKey(Buffer.from('ep.transport=blob&epn.value=2')),
+    '값이 다르면 다른 요청이다',
+  );
+  assert.equal(canonicalBodyKey(null), '');
+});
+
+// M2 hook이 Blob/FormData/Request 본문을 빈 값으로 기록하면 M1(route) 복사본과
+// 중복 제거 키(url|body)가 어긋나, 쿼리에 en이 실린 GA4 패킷이 2건으로 세어져
+// 가짜 E300이 뜬다. 전송 방식이 달라도 1건, 진짜 더블파이어만 2건이어야 한다.
+test('E2E: Blob·FormData·Request·XHR 전송도 M1/M2 중복 제거로 1건만 센다', { timeout: 60000 }, async () => {
+  const scenario = (variant: string, steps: string) => `
+  - id: hook-${variant}
+    path: "/hook-bodies?variant=${variant}"
+    steps: ${steps}
+    expect_events: [hook_view]`;
+  const waitDone = '[{ action: wait_for, selector: "[data-testid=hook-done]" }]';
+  const spec = parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 400, flush_timeout_ms: 3000 }
+policy: { undocumented: off }
+scenarios:${scenario('blob', waitDone)}${scenario('formdata', waitDone)}${scenario('request', waitDone)}${scenario('xhr', waitDone)}
+  - id: hook-xhr-unload
+    path: "/hook-bodies?variant=xhr-unload"
+    steps:
+      - { action: wait_for, selector: "[data-testid=hook-done]" }
+      - { action: goto, path: "/" }
+    expect_events: [hook_view]${scenario('double', waitDone)}
+events:
+  hook_view:
+    max_fires: 1
+    required:
+      transport: { type: string, enum: [blob, formdata, request, xhr, xhr-unload, double] }
+      value: { type: number, min: 0 }
+`);
+  const { runs, events, decodeErrors } = await runAll(spec);
+  for (const variant of ['blob', 'formdata', 'request', 'xhr', 'xhr-unload']) {
+    const got = events.filter((e) => e.scenarioId === `hook-${variant}` && e.name === 'hook_view');
+    assert.equal(got.length, 1, `${variant}: hook_view 정확히 1건 (가짜 E300 없음)`);
+    assert.equal(got[0]!.properties.transport, variant, `${variant}: 본문 파라미터까지 디코딩`);
+    assert.equal(got[0]!.properties.value, 1);
+  }
+  const doubled = events.filter((e) => e.scenarioId === 'hook-double' && e.name === 'hook_view');
+  assert.equal(doubled.length, 2, '진짜 더블파이어는 여전히 2건');
+  const { findings } = judge(spec, runs, events, decodeErrors);
+  assert.deepEqual(findings.map((f) => [f.scenarioId, f.code]), [['hook-double', 'E300']],
+    JSON.stringify(findings, null, 2));
 });
 
 // storage_state: 로그인 쿠키가 있어야 mypage_view가 나가는 demo-shop /mypage로 검증.

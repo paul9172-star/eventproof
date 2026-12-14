@@ -56,6 +56,54 @@ export interface RunOutput {
 
 export { maskPreview } from '../core/mask';
 
+/**
+ * M1(route)과 M2(hook) 복사본 짝짓기용 본문 정규화.
+ * 같은 요청이라도 표기가 다를 수 있다: FormData는 route에서 multipart(boundary 포함),
+ * hook에서는 urlencoded로 보이고, JSON은 키 순서·공백이 다를 수 있다.
+ * 표기 차이로 짝이 어긋나면 한 번의 발사가 2건(가짜 E300)으로 세어진다.
+ */
+export function canonicalBodyKey(body: Buffer | null): string {
+  if (!body || body.length === 0) return '';
+  const text = body.toString('utf8');
+  const trimmed = text.trim();
+  // multipart/form-data: boundary·헤더를 버리고 필드 이름=값 목록으로
+  if (trimmed.startsWith('--') && text.includes('Content-Disposition: form-data')) {
+    const fields: string[] = [];
+    for (const segment of text.split(/\r?\n--/)) {
+      const splitAt = segment.search(/\r?\n\r?\n/);
+      if (splitAt < 0) continue;
+      const head = segment.slice(0, splitAt);
+      const name = /Content-Disposition:\s*form-data;\s*name="([^"]+)"/.exec(head)?.[1];
+      if (!name) continue;
+      const filename = /;\s*filename="([^"]*)"/.exec(head)?.[1];
+      const value = segment.slice(splitAt).replace(/^\r?\n\r?\n/, '').replace(/\r?\n$/, '');
+      fields.push(`${name}=${filename !== undefined ? `file:${filename}:${value}` : value}`);
+    }
+    if (fields.length > 0) return `form:${fields.sort().join('&')}`;
+  }
+  // JSON: 키 순서·공백 차이 흡수
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const sortDeep = (v: unknown): unknown => {
+        if (Array.isArray(v)) return v.map(sortDeep);
+        if (v && typeof v === 'object') {
+          return Object.fromEntries(Object.entries(v as Record<string, unknown>)
+            .sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sortDeep(x)]));
+        }
+        return v;
+      };
+      return `json:${JSON.stringify(sortDeep(JSON.parse(trimmed)))}`;
+    } catch { /* JSON이 아니면 아래로 */ }
+  }
+  // urlencoded (GA4 배치처럼 줄 단위일 수 있다): 파라미터 순서·인코딩 차이 흡수
+  const lines = trimmed.split(/\r?\n/).filter(Boolean);
+  if (lines.length > 0 && lines.every((l) => /^[^=\s&]+=[^&]*(&[^=\s&]+=[^&]*)*$/.test(l))) {
+    return `form:${lines.map((l) => [...new URLSearchParams(l).entries()]
+      .map(([k, v]) => `${k}=${v}`).sort().join('&')).join('\n')}`;
+  }
+  return text;
+}
+
 /** 종료 시 언로드 플러시용 예약 경로. route가 빈 HTML로 응답하므로 서버·앱 스크립트를 거치지 않는다 */
 const UNLOAD_FLUSH_PATH = '/__eventproof_unload_flush';
 
@@ -162,7 +210,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           seenHookIds.add(req.hookId);
         }
         if (adapter.matches(req)) {
-          const key = `${req.url}|${req.body?.toString('utf8') ?? ''}`;
+          const key = `${req.method.toUpperCase()}|${req.url}|${canonicalBodyKey(req.body)}`;
           const opposite = `${req.source === 'hook' ? 'route' : 'hook'}|${key}`;
           if ((unmatched.get(opposite) ?? 0) > 0) { unmatched.set(opposite, unmatched.get(opposite)! - 1); return; }
           const mine = `${req.source}|${key}`;
@@ -286,38 +334,144 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           }
         } catch { /* */ }
         // gtag는 비콘 본문을 Blob으로 쏜다. Blob.text()는 비동기라 언로드 중 유실되므로,
-        // Blob 생성 시점의 문자열 파트를 WeakMap에 기록해 동기 조회한다.
+        // Blob 생성 시점의 파트를 WeakMap에 기록해 동기 조회한다.
+        // 본문을 빈 값으로 기록하면 M1(route) 복사본과 중복 제거 키가 어긋나
+        // 한 번의 발사가 2건(가짜 E300)으로 세어지므로, 읽을 수 있는 본문은 전부 읽고
+        // 끝내 못 읽으면 복사본 자체를 만들지 않는다(route가 정본).
         const blobText = new WeakMap<object, string>();
         const OrigBlob = window.Blob;
+        const decodeBytes = (buf: ArrayBufferView | ArrayBuffer): string =>
+          new TextDecoder().decode(buf as ArrayBuffer);
+        const partText = (p: BlobPart): string | undefined => {
+          if (typeof p === 'string') return p;
+          if (p instanceof OrigBlob) return blobText.get(p);
+          if (p instanceof ArrayBuffer || ArrayBuffer.isView(p)) {
+            try { return decodeBytes(p as ArrayBuffer); } catch { return undefined; }
+          }
+          return undefined;
+        };
         const PatchedBlob = function (parts?: BlobPart[], options?: BlobPropertyBag) {
           const b = new OrigBlob(parts, options);
-          try { blobText.set(b, (parts ?? []).map((p) => (typeof p === 'string' ? p : '')).join('')); } catch { /* */ }
+          try {
+            const texts = (parts ?? []).map(partText);
+            if (texts.every((t) => t !== undefined)) blobText.set(b, texts.join(''));
+          } catch { /* */ }
           return b;
         } as unknown as typeof Blob;
         PatchedBlob.prototype = OrigBlob.prototype;
         window.Blob = PatchedBlob;
+
+        // 다른 realm(iframe 등)에서 만든 객체도 잡히게 instanceof 대신 형태+생성자명으로 판별
+        const ctorName = (v: any): string => v?.constructor?.name ?? '';
+        const isBlobLike = (v: any): boolean =>
+          !!v && typeof v === 'object' && typeof v.text === 'function'
+          && typeof v.size === 'number' && typeof v.slice === 'function';
+        const isFormDataLike = (v: any): boolean =>
+          !!v && typeof v === 'object' && ctorName(v) === 'FormData' && typeof v.entries === 'function';
+        const isParamsLike = (v: any): boolean =>
+          !!v && typeof v === 'object' && ctorName(v) === 'URLSearchParams' && typeof v.toString === 'function';
+
+        // 동기 조회: 언로드 중에도 stash할 수 있는 형태만. 못 읽으면 undefined.
+        const readBodySync = (data: any): string | undefined => {
+          if (data === null || data === undefined) return '';
+          if (typeof data === 'string') return data;
+          if (isParamsLike(data)) return data.toString();
+          if (isBlobLike(data)) return blobText.get(data);
+          if (isFormDataLike(data)) {
+            const entries = [...data.entries()];
+            if (entries.every(([, v]: [string, any]) => typeof v === 'string')) {
+              return new URLSearchParams(entries).toString();
+            }
+            return undefined; // Blob/File 값은 비동기로 읽는다
+          }
+          if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+            try { return decodeBytes(data); } catch { return undefined; }
+          }
+          if (typeof Document !== 'undefined' && data instanceof Document) {
+            try { return new XMLSerializer().serializeToString(data); } catch { return undefined; }
+          }
+          return undefined;
+        };
+        const readBodyAsync = async (data: any): Promise<string | undefined> => {
+          const sync = readBodySync(data);
+          if (sync !== undefined) return sync;
+          if (isBlobLike(data)) return data.text();
+          if (isFormDataLike(data)) {
+            const pairs: [string, string][] = [];
+            for (const [k, v] of data.entries()) {
+              if (typeof v === 'string') pairs.push([k, v]);
+              // route의 multipart 파일 파트와 짝이 맞도록 file:이름:내용 표기로 통일
+              else if (isBlobLike(v)) pairs.push([k, `file:${v.name ?? 'blob'}:${await v.text()}`]);
+              else pairs.push([k, String(v)]);
+            }
+            return new URLSearchParams(pairs).toString();
+          }
+          return undefined;
+        };
+        const analyticsUrl = (url: string): boolean =>
+          url.includes('collect') || url.includes('track') || /\/tr\/?(\?|$)/.test(url);
+        // 본문이 있거나 애널리틱스 URL이면 복사본을 만든다.
+        // 비동기 읽기가 실패하면 빈 본문 복사본으로 가짜 중복을 만들지 않고 버린다.
+        const copyBody = (url: string, method: string, data: any, always = false) => {
+          const sync = readBodySync(data);
+          if (sync !== undefined) {
+            if (always || sync || analyticsUrl(url)) copy(url, method, sync);
+            return;
+          }
+          if (data === null || data === undefined) return;
+          readBodyAsync(data)
+            .then((body) => { if (body !== undefined && (always || body || analyticsUrl(url))) copy(url, method, body); })
+            .catch(() => { /* 못 읽은 본문은 복사하지 않는다 */ });
+        };
+
         const origBeacon = navigator.sendBeacon?.bind(navigator);
         if (origBeacon) {
           navigator.sendBeacon = (url: string, data?: BodyInit | null) => {
-            const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString()
-              : data instanceof FormData ? new URLSearchParams([...data.entries()].map(([k, v]) => [k, String(v)])).toString() : '';
-            if (data instanceof OrigBlob) {
-              const known = blobText.get(data);
-              if (known !== undefined) copy(String(url), 'POST', known);
-              else data.text().then((t) => copy(String(url), 'POST', t)).catch(() => {});
-            } else copy(String(url), 'POST', body);
+            copyBody(String(url), 'POST', data, true);
             return origBeacon(url, data);
           };
         }
         const origFetch = window.fetch.bind(window);
         window.fetch = (input: any, init?: any) => {
           try {
-            const url = typeof input === 'string' ? input : input.url;
-            const body = typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : '';
-            if (body || String(url).includes('collect') || String(url).includes('track') || /\/tr\/?(\?|$)/.test(String(url))) copy(String(url), init?.method ?? 'GET', body);
+            const url = typeof input === 'string' ? input : String(input?.url ?? input);
+            const method = init?.method ?? input?.method ?? 'GET';
+            if (init && 'body' in init && init.body !== null && init.body !== undefined) {
+              copyBody(url, method, init.body);
+            } else if (input && typeof input === 'object' && typeof input.clone === 'function' && input.body) {
+              // Request 객체 본문: 원본을 소모하지 않게 clone해서 읽는다.
+              // clone이 실패하면 복사본을 만들지 않는다(빈 본문 가짜 중복 방지).
+              try {
+                const cloned = input.clone();
+                cloned.text()
+                  .then((body: string) => { if (body || analyticsUrl(url)) copy(url, method, body); })
+                  .catch(() => { /* */ });
+              } catch { /* */ }
+            } else if (analyticsUrl(url)) {
+              copy(url, method, '');
+            }
           } catch { /* */ }
           return origFetch(input, init);
         };
+        // XMLHttpRequest: 일부 SDK(구형 클라이언트 등)는 fetch가 아니라 XHR로 쏜다.
+        // 언로드 시점 XHR은 route를 우회할 수 있어 M2 복사본이 유일한 기록이 된다.
+        const XHR = window.XMLHttpRequest;
+        if (XHR) {
+          const xhrMeta = new WeakMap<object, { method: string; url: string }>();
+          const origOpen = XHR.prototype.open;
+          const origSend = XHR.prototype.send;
+          XHR.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: any[]) {
+            try { xhrMeta.set(this, { method: String(method), url: String(url) }); } catch { /* */ }
+            return (origOpen as any).call(this, method, url, ...rest);
+          } as typeof XHR.prototype.open;
+          XHR.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+            try {
+              const meta = xhrMeta.get(this);
+              if (meta) copyBody(meta.url, meta.method, body ?? null);
+            } catch { /* */ }
+            return origSend.call(this, body);
+          };
+        }
       }).catch(() => {});
 
       // init 스크립트 회수가 경합으로 놓친 stash를 러너가 직접 수확한다 (같은 origin 페이지에서만 가능)

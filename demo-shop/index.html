@@ -91,6 +91,45 @@ if (path === '/cart') {
       navigator.sendBeacon('/g/collect?' + q.toString(), body);
     }
   });
+} else if (path === '/hook-bodies') {
+  // M2 hook 본문 읽기 검증용: 같은 GA4 이벤트를 전송 방식만 바꿔 1회 발사한다.
+  // ?variant=double만 진짜 더블파이어(같은 요청 2회)다.
+  const variant = new URLSearchParams(location.search).get('variant') || 'blob';
+  app.innerHTML = '<h1>후킹 본문</h1><p data-testid="hook-armed">발사 준비</p>';
+  const q = new URLSearchParams({ v: '2', tid: 'G-DEMO12345', cid: '123.456', en: 'hook_view' });
+  const url = '/g/collect?' + q.toString();
+  const bodyText = 'ep.transport=' + variant + '&epn.value=1';
+  const done = () => {
+    const el = document.createElement('p');
+    el.setAttribute('data-testid', 'hook-done');
+    el.textContent = '발사 완료';
+    app.appendChild(el);
+  };
+  if (variant === 'formdata') {
+    const form = new FormData();
+    form.append('ep.transport', variant);
+    form.append('epn.value', '1');
+    fetch(url, { method: 'POST', body: form }).then(done).catch(done);
+  } else if (variant === 'request') {
+    fetch(new Request(url, { method: 'POST', body: bodyText })).then(done).catch(done);
+  } else if (variant === 'xhr') {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.onloadend = done;
+    xhr.send(bodyText);
+  } else if (variant === 'xhr-unload') {
+    window.addEventListener('pagehide', () => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.send(bodyText);
+    });
+    done();
+  } else if (variant === 'double') {
+    const fire = () => fetch(url, { method: 'POST', body: new Blob([bodyText], { type: 'text/plain;charset=UTF-8' }) });
+    Promise.all([fire(), fire()]).then(done).catch(done);
+  } else {
+    fetch(url, { method: 'POST', body: new Blob([bodyText], { type: 'text/plain;charset=UTF-8' }) }).then(done).catch(done);
+  }
 } else if (path === '/consent') {
   // CMP 동의 헬퍼 검증용: 동의 전에는 이벤트가 없고, 수락 후에만 발사된다.
   // ?variant=en 영어 문구, ?variant=custom 휴리스틱에 안 걸리는 문구(selector 지정용)

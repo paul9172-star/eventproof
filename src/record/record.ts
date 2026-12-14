@@ -348,37 +348,114 @@ export async function recordPage(options: RecordOptions): Promise<RecordResult> 
         }
       } catch { /* */ }
 
+      // runner M2 hook과 같은 본문 읽기: Blob/FormData/Request 본문을 빈 값으로
+      // 기록하면 본문 파라미터가 통째로 빠진다. Blob은 생성 시점 파트를 WeakMap에
+      // 기록해 동기 조회하고(언로드 중 stash 가능), 나머지는 비동기로 읽는다.
       const blobText = new WeakMap<object, string>();
       const OrigBlob = window.Blob;
+      const decodeBytes = (buf: ArrayBufferView | ArrayBuffer): string =>
+        new TextDecoder().decode(buf as ArrayBuffer);
+      const partText = (p: BlobPart): string | undefined => {
+        if (typeof p === 'string') return p;
+        if (p instanceof OrigBlob) return blobText.get(p);
+        if (p instanceof ArrayBuffer || ArrayBuffer.isView(p)) {
+          try { return decodeBytes(p as ArrayBuffer); } catch { return undefined; }
+        }
+        return undefined;
+      };
       const PatchedBlob = function (parts?: BlobPart[], options?: BlobPropertyBag) {
         const blob = new OrigBlob(parts, options);
-        try { blobText.set(blob, (parts ?? []).map((p) => (typeof p === 'string' ? p : '')).join('')); } catch { /* */ }
+        try {
+          const texts = (parts ?? []).map(partText);
+          if (texts.every((t) => t !== undefined)) blobText.set(blob, texts.join(''));
+        } catch { /* */ }
         return blob;
       } as unknown as typeof Blob;
       PatchedBlob.prototype = OrigBlob.prototype;
       window.Blob = PatchedBlob;
 
+      // 다른 realm(iframe 등)에서 만든 객체도 잡히게 instanceof 대신 형태+생성자명으로 판별
+      const ctorName = (v: any): string => v?.constructor?.name ?? '';
+      const isBlobLike = (v: any): boolean =>
+        !!v && typeof v === 'object' && typeof v.text === 'function'
+        && typeof v.size === 'number' && typeof v.slice === 'function';
+      const isFormDataLike = (v: any): boolean =>
+        !!v && typeof v === 'object' && ctorName(v) === 'FormData' && typeof v.entries === 'function';
+      const isParamsLike = (v: any): boolean =>
+        !!v && typeof v === 'object' && ctorName(v) === 'URLSearchParams' && typeof v.toString === 'function';
+
+      // 동기 조회: 언로드 중에도 stash할 수 있는 형태만. 못 읽으면 undefined.
+      const readBodySync = (data: any): string | undefined => {
+        if (data === null || data === undefined) return '';
+        if (typeof data === 'string') return data;
+        if (isParamsLike(data)) return data.toString();
+        if (isBlobLike(data)) return blobText.get(data);
+        if (isFormDataLike(data)) {
+          const entries = [...data.entries()];
+          if (entries.every(([, v]: [string, any]) => typeof v === 'string')) {
+            return new URLSearchParams(entries).toString();
+          }
+          return undefined; // Blob/File 값은 비동기로 읽는다
+        }
+        if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+          try { return decodeBytes(data); } catch { return undefined; }
+        }
+        if (typeof Document !== 'undefined' && data instanceof Document) {
+          try { return new XMLSerializer().serializeToString(data); } catch { return undefined; }
+        }
+        return undefined;
+      };
+      const readBodyAsync = async (data: any): Promise<string | undefined> => {
+        const sync = readBodySync(data);
+        if (sync !== undefined) return sync;
+        if (isBlobLike(data)) return data.text();
+        if (isFormDataLike(data)) {
+          const pairs: [string, string][] = [];
+          for (const [k, v] of data.entries()) {
+            if (typeof v === 'string') pairs.push([k, v]);
+            else if (isBlobLike(v)) pairs.push([k, `file:${v.name ?? 'blob'}:${await v.text()}`]);
+            else pairs.push([k, String(v)]);
+          }
+          return new URLSearchParams(pairs).toString();
+        }
+        return undefined;
+      };
+      // record hook은 벤더 전송 자체를 막으므로 route 정본이 없다.
+      // 끝내 못 읽은 본문도 빈 값으로 복사해 URL 쿼리의 이벤트는 남긴다.
+      const copyBody = (url: string, method: string, data: any) => {
+        const sync = readBodySync(data);
+        if (sync !== undefined) { copy(url, method, sync); return; }
+        readBodyAsync(data)
+          .then((body) => copy(url, method, body ?? ''))
+          .catch(() => copy(url, method, ''));
+      };
+
       const origBeacon = navigator.sendBeacon?.bind(navigator);
       if (origBeacon) {
         navigator.sendBeacon = (url: string, data?: BodyInit | null) => {
           if (!isAnalytics(String(url))) return origBeacon(url, data);
-          const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString()
-            : data instanceof FormData ? new URLSearchParams([...data.entries()].map(([k, v]) => [k, String(v)])).toString() : '';
-          if (data instanceof OrigBlob) {
-            const known = blobText.get(data);
-            if (known !== undefined) copy(String(url), 'POST', known);
-            else data.text().then((text) => copy(String(url), 'POST', text)).catch(() => {});
-          } else copy(String(url), 'POST', body);
+          copyBody(String(url), 'POST', data);
           return true; // 벤더 전송 차단: 복사본만 기록한다
         };
       }
       const origFetch = window.fetch.bind(window);
       window.fetch = (input: any, init?: any) => {
-        const url = typeof input === 'string' ? input : input?.url;
-        if (url && isAnalytics(String(url))) {
-          const body = typeof init?.body === 'string' ? init.body
-            : init?.body instanceof URLSearchParams ? init.body.toString() : '';
-          copy(String(url), init?.method ?? input?.method ?? 'GET', body);
+        const url = typeof input === 'string' ? input : String(input?.url ?? input);
+        if (url && isAnalytics(url)) {
+          const method = init?.method ?? input?.method ?? 'GET';
+          if (init && 'body' in init && init.body !== null && init.body !== undefined) {
+            copyBody(url, method, init.body);
+          } else if (input && typeof input === 'object' && typeof input.clone === 'function' && input.body) {
+            // Request 객체 본문: 원본을 소모하지 않게 clone해서 읽는다.
+            try {
+              const cloned = input.clone();
+              cloned.text()
+                .then((body: string) => copy(url, method, body))
+                .catch(() => copy(url, method, ''));
+            } catch { copy(url, method, ''); }
+          } else {
+            copy(url, method, '');
+          }
           return Promise.resolve(new Response('', { status: 204 }));
         }
         return origFetch(input, init);

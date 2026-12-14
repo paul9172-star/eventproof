@@ -48,7 +48,7 @@ node dist/cli.js adapters         # 지원 어댑터 목록
 
 ## 캡처 모드 (M1/M2/M3)
 
-기본은 M1(route 인터셉트)+M2(sendBeacon/fetch 후킹)입니다. SDK 엔드포인트를 로컬 스텁 서버로 돌리는 M3도 쓸 수 있습니다. 요청이 애초에 스텁으로 오므로 Chromium unload route bypass가 무의미해지고, 실제 벤더로 데이터가 나가지 않습니다.
+기본은 M1(route 인터셉트)+M2(sendBeacon/fetch/XMLHttpRequest 후킹)입니다. M2는 Blob·FormData·`Request` 객체 본문까지 읽어 복사본을 만들고(못 읽으면 복사본을 만들지 않아 가짜 중복을 방지), M1/M2 복사본은 본문 표기 차이(multipart↔urlencoded, JSON 키 순서 등)를 정규화해 짝지어 한 번만 셉니다. 진짜 더블파이어는 2건으로 남습니다. SDK 엔드포인트를 로컬 스텁 서버로 돌리는 M3도 쓸 수 있습니다. 요청이 애초에 스텁으로 오므로 Chromium unload route bypass가 무의미해지고, 실제 벤더로 데이터가 나가지 않습니다.
 
 ```yaml
 capture: { mode: stub }
@@ -236,7 +236,7 @@ exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프
 ```
 src/core/      types · spec(YAML→Spec) · judge(판정 엔진, 순수 함수)
 src/adapters/  ga4 · amplitude · mixpanel · meta · custom (+공통 decode 유틸)
-src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹 + M3 로컬 스텁 서버, 클릭 가려짐 검사
+src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch/XHR 후킹 + M3 로컬 스텁 서버, 클릭 가려짐 검사
 src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
 src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
 action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
@@ -258,7 +258,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
 - **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성)·구형 2.7.0 GET `/track/?data=`base64·img 비콘(`img=1`)·verbose(`/decide/` 비매칭), Meta Pixel fbevents.js 2.9.447 img 비콘 GET(PageView·Purchase·커스텀)·긴 페이로드 sendBeacon POST multipart 전환(`disableConfigLoading`으로 signals/config 없이 가짜 픽셀 ID 발사). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
-- **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. 시나리오 종료 시에도 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수하므로 `goto` 스텝 없이 종료만으로 언로드 이벤트를 검사할 수 있습니다(`capture.unload_flush: false`로 끌 수 있음, blocked/infra 시나리오는 생략). M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
+- **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. Blob·FormData·`Request`·XHR 전송에서 M2 복사본 본문이 비어 가짜 E300이 뜨던 문제를 재현 테스트로 확인·수정해, 전송 방식이 달라도 1건·진짜 더블파이어만 2건임을 E2E로 검증. 시나리오 종료 시에도 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수하므로 `goto` 스텝 없이 종료만으로 언로드 이벤트를 검사할 수 있습니다(`capture.unload_flush: false`로 끌 수 있음, blocked/infra 시나리오는 생략). M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
 - **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `login` 스텝(env 참조만 허용·평문 거부·값 비노출), demo-shop `/login`→`/mypage` E2E 검증. 만료 세션으로 로그인 화면에 떨어지면 `E100`에 "세션 만료 의심"을 구분 표시하고, 원래 로그인 화면 검사·결제 비밀번호 필드 등 오탐 케이스는 제외함을 E2E로 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
 - **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
 

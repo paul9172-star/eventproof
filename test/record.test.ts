@@ -79,6 +79,19 @@ test('E2E record: demo-shop 클릭 이벤트를 덤프하고 초안이 run으로
   assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
 });
 
+test('E2E record: fetch Blob/FormData/Request 본문 파라미터까지 기록한다', { timeout: 60000 }, async () => {
+  for (const variant of ['blob', 'formdata', 'request']) {
+    const result = await recordPage({
+      url: `http://127.0.0.1:${PORT}/hook-bodies?variant=${variant}`,
+      waitMs: 800,
+    });
+    assert.equal(result.provider, 'ga4', variant);
+    assert.deepEqual(result.events.map((e) => e.name), ['hook_view'], variant);
+    assert.equal(result.events[0]!.properties.transport, variant, `${variant}: 본문 파라미터까지 디코딩`);
+    assert.equal(result.events[0]!.properties.value, 1, variant);
+  }
+});
+
 test('E2E record CLI: 비대화형으로 YAML 파일을 만들고 기존 파일은 --force 없이는 덮지 않는다', { timeout: 60000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventproof-record-'));
   const outFile = path.join(dir, 'recorded.yaml');
