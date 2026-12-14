@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
 import { chromium } from 'playwright-core';
-import { applyScreenshotInputMask, canonicalBodyKey, findChromium, runAll } from '../src/runner/runner';
+import { applyScreenshotInputMask, canonicalBodyKey, createCopyPairer, findChromium, runAll } from '../src/runner/runner';
 
 const PORT = 4187;
 let server: ChildProcess;
@@ -183,6 +183,23 @@ events:
 
   // 잘못된 옵션 값은 설정 오류
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
+});
+
+test('createCopyPairer: 늦게 회수된 hook 복사본도 보낸 시각으로 route와 짝짓고, 진짜 더블파이어는 2건', () => {
+  const late = createCopyPairer(1500);
+  assert.equal(late('route', 'k', 1_000), false);
+  // stash 회수본: 다음 페이지에서 5초 뒤 도착하지만 보낸 시각(t)은 route와 같다
+  assert.equal(late('hook', 'k', 1_010), true);
+
+  const twice = createCopyPairer(1500);
+  const kept = [['route', 0], ['hook', 2], ['route', 300], ['hook', 305]]
+    .filter(([src, ts]) => !twice(src as 'route' | 'hook', 'k', ts as number)).length;
+  assert.equal(kept, 2);
+
+  // 창 밖의 반대쪽 복사본은 다른 발사로 본다
+  const apart = createCopyPairer(1500);
+  assert.equal(apart('route', 'k', 0), false);
+  assert.equal(apart('hook', 'k', 5_000), false);
 });
 
 test('canonicalBodyKey: multipart↔urlencoded, JSON 키 순서, GA4 배치 줄 표기 차이를 흡수한다', () => {

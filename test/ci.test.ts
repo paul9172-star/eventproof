@@ -123,3 +123,13 @@ test('PR 번호: env·ref·이벤트 파일 순으로 찾는다', () => {
   );
   assert.equal(prNumberFromEnv({ GITHUB_REF: 'refs/heads/main' }, noFile), undefined);
 });
+
+test('PR 코멘트: 사이트가 정한 문자열은 @멘션·HTML·코드 스팬 탈출로 해석되지 않는다', () => {
+  const md = renderPrComment({
+    findings: [f({ scenarioId: '@octocat', event: 'buy`@octocat`', message: "<img src=x> @octocat 누락" })],
+    scenarioCount: 1, failedScenarioCount: 1, coverage, durationMs: 1000, exitCode: 1, failOn: 'error',
+  });
+  assert.ok(!/(^|[^`])@octocat/.test(md.replace(/`[^`\n]*`/g, '')), '코드 스팬 밖에 맨 @멘션이 없다');
+  assert.ok(!md.includes('<img'), 'HTML 태그는 이스케이프');
+  assert.ok(md.includes("`buy'@octocat'`"), '이벤트 이름의 백틱은 코드 스팬을 깨지 않는다');
+});
