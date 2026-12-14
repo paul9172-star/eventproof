@@ -10,6 +10,9 @@
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.49-2EAD33?logo=playwright&logoColor=white">
 </p>
 
+> [!NOTE]
+> **누구나 설치 없이 바로 실행하고 자기 저장소에 붙여 쓰는 오픈소스 계측 QA 도구입니다.** `npx eventproof record <URL>` 한 줄이면 실제 클릭을 따라가며 `.eventproof.yaml` 초안을 자동으로 뽑아 주고, `npx eventproof run`으로 패킷을 검증해 **단일 HTML 리포트**까지 만들어 줍니다 — 회원가입·유료 API 키·LLM 과금은 필요 없습니다. GitHub Actions(`uses: paul9172-star/eventproof@v0`)에 몇 줄만 추가하면 PR마다 계측 결함을 자동으로 잡아 줍니다. *(모든 캡처는 테스트 중 가로채며 실제 애널리틱스 서버로 전송하지 않습니다.)*
+
 **코드를 읽지 않고 패킷을 읽습니다.** 기획자가 쓴 이벤트 택소노미(YAML)와, 헤드리스 브라우저가 실제로 버튼을 눌렀을 때 날아간 HTTP 패킷을 대조해서 "안 날아갔음 / 값이 틀림 / 두 번 날아갔음"을 근거와 함께 돌려주는 계측 QA CLI입니다. `track('purchase')`가 코드에 예쁘게 있는지가 아니라, `g/collect?...&en=purchase&ep.value=24%2C000%EC%9B%90`이 실제로 나갔는지를 봅니다.
 
 AI 코드 리뷰·정적 분석이 원리적으로 못 보는 층(런타임 DOM, 비동기 값, 중복 발사, SDK 직렬화 결과)을 결정론 규칙으로 판정합니다. LLM은 판정에 쓰이지 않습니다. **검사 범위**는 택소노미에 정의되고 시나리오가 실제로 지나간 경로라서, 커버리지와 미도달 이벤트 목록을 리포트에 항상 찍어 어디까지 검사했는지를 명시합니다.
