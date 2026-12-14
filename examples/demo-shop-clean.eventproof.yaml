@@ -10,7 +10,7 @@ policy:
 
 scenarios:
   - id: checkout-clean
-    path: "/checkout?bugs=2,4"
+    path: "/checkout"
     steps:
       - { action: click, selector: "[data-testid=pay-button]" }
       - { action: wait_for, selector: "[data-testid=done]" }
