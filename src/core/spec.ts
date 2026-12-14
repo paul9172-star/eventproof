@@ -4,7 +4,35 @@ import { parse as parseYaml } from 'yaml';
 import { ConfigError, Scenario, Spec, Step } from './types';
 
 const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'custom'];
-const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text'];
+const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text', 'login'];
+const ENV_REF = /^env:([A-Za-z_][A-Za-z0-9_]*)$/;
+const LOGIN_KEYS = ['action', 'url', 'path', 'username', 'password', 'username_selector', 'password_selector', 'submit_selector', 'success_selector', 'timeout_ms', 'optional'];
+
+/** login 자격증명 env 참조 검증. 평문 값은 오류 메시지에도 포함하지 않는다. */
+export function envRefName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value.match(ENV_REF)?.[1] ?? null;
+}
+
+function validateLoginStep(st: any, where: string): void {
+  for (const k of Object.keys(st)) {
+    if (!LOGIN_KEYS.includes(k)) throw new ConfigError(`${where}: login 스텝에 알 수 없는 키 '${k}'가 있습니다 (자격증명은 username/password에 env:NAME 참조로만 적으세요)`);
+  }
+  for (const field of ['username', 'password'] as const) {
+    if (!envRefName(st[field])) {
+      throw new ConfigError(`${where}.${field}는 env:NAME 형태의 환경변수 참조여야 합니다 (YAML 평문 자격증명은 허용하지 않습니다. 예: ${field}: env:EVENTPROOF_${field.toUpperCase()})`);
+    }
+  }
+  for (const field of ['username_selector', 'password_selector', 'submit_selector'] as const) {
+    if (typeof st[field] !== 'string' || !st[field].trim()) throw new ConfigError(`${where}.${field}가 필요합니다`);
+  }
+  for (const field of ['url', 'path', 'success_selector'] as const) {
+    if (st[field] !== undefined && (typeof st[field] !== 'string' || !st[field].trim())) {
+      throw new ConfigError(`${where}.${field}는 비어 있지 않은 문자열이어야 합니다`);
+    }
+  }
+  if (st.url && st.path) throw new ConfigError(`${where}: login url과 path는 하나만 적으세요`);
+}
 
 export function parseSpec(text: string): Spec {
   let raw: any;
@@ -33,6 +61,7 @@ export function parseSpec(text: string): Spec {
     if (!s.id) throw new ConfigError(`scenarios[${i}].id가 필요합니다`);
     const steps: Step[] = (s.steps ?? []).map((st: any, j: number) => {
       if (!ACTIONS.includes(st.action)) throw new ConfigError(`scenarios[${i}].steps[${j}].action '${st.action}'은 지원하지 않습니다 (${ACTIONS.join('|')})`);
+      if (st.action === 'login') validateLoginStep(st, `scenarios[${i}].steps[${j}]`);
       return st as Step;
     });
     const expect = (s.expect_events ?? []).map((e: any) =>

@@ -6,7 +6,7 @@ import {
   Adapter, BlockedStep, CapturedRequest, ConfigError, DecodeError, InfraError,
   NormalizedEvent, Scenario, ScenarioRun, Spec, StepResult,
 } from '../core/types';
-import { validateStorageState } from '../core/spec';
+import { envRefName, validateStorageState } from '../core/spec';
 import { maskPreview, maskUrl } from '../core/mask';
 import { startStubServer, StubServer } from './stub';
 import { ga4Adapter } from '../adapters/ga4';
@@ -56,6 +56,35 @@ export { maskPreview } from '../core/mask';
 export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: string[]; screenshotDir?: string } = {}): Promise<RunOutput> {
   // parseSpec으로 직접 만든 spec도 파일 없음/형식 오류를 설정 오류로 잡는다 (내용은 노출하지 않음)
   if (spec.storage_state) validateStorageState(spec.storage_state);
+  // login 자격증명은 env 참조만. 실행 전에 존재를 확인하고(설정 오류),
+  // 값은 오류·리포트에 새지 않게 수집해 둔다 (parseSpec을 거치지 않은 spec도 방어).
+  const loginSecrets: string[] = [];
+  for (const sc of spec.scenarios) {
+    for (const [j, st] of sc.steps.entries()) {
+      if (st.action !== 'login') continue;
+      for (const field of ['username', 'password'] as const) {
+        const name = envRefName(st[field]);
+        if (!name) throw new ConfigError(`시나리오 '${sc.id}' 스텝 ${j} login.${field}는 env:NAME 형태의 환경변수 참조여야 합니다 (평문 자격증명 금지)`);
+        const value = process.env[name];
+        if (value === undefined || value === '') {
+          throw new ConfigError(`시나리오 '${sc.id}' 스텝 ${j} login: 환경변수 ${name}가 설정되지 않았습니다 (자격증명은 YAML이 아니라 환경변수/CI secret으로 주입하세요)`);
+        }
+        loginSecrets.push(value);
+      }
+    }
+  }
+  const scrubSecrets = (text: string): string => {
+    let out = text;
+    for (const secret of loginSecrets) if (secret) out = out.split(secret).join('***');
+    return out;
+  };
+  // 사이트가 자격증명을 애널리틱스 패킷에 실어 보내도 산출물에 남지 않게 정확히 일치하는 부분만 지운다
+  const scrubValue = (v: unknown): unknown => {
+    if (typeof v === 'string') return scrubSecrets(v);
+    if (Array.isArray(v)) return v.map(scrubValue);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubValue(x)]));
+    return v;
+  };
   const adapter = adapterFor(spec);
   let browser: Browser;
   try {
@@ -143,7 +172,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           return;
         }
         decoded.forEach((d, i) => {
-          const properties = { ...d.properties };
+          const properties = scrubValue({ ...d.properties }) as Record<string, unknown>;
           // property_aliases: revenue -> value 등 이름만 정규화
           for (const [canonical, aliases] of Object.entries(spec.property_aliases)) {
             if (!(canonical in properties)) {
@@ -153,8 +182,8 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           events.push({
             ...d, properties, provider: spec.provider, requestId: req.id, eventIndex: i,
             ts: req.ts, scenarioId: scenario.id, stepIndex: req.stepIndex,
-            rawUrl: maskUrl(req.url),
-            rawPreview: maskPreview(req.body?.toString('utf8') || new URL(req.url).search.slice(1)),
+            rawUrl: scrubSecrets(maskUrl(req.url)),
+            rawPreview: scrubSecrets(maskPreview(req.body?.toString('utf8') || new URL(req.url).search.slice(1))),
           });
         });
       };
@@ -307,7 +336,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           currentStep = i;
           activeStep = i;
           const step = scenario.steps[i]!;
-          const result: StepResult = { index: i, action: step.action, selector: step.selector, status: 'ok', startedAt: Date.now(), endedAt: 0 };
+          const result: StepResult = { index: i, action: step.action, selector: step.action === 'login' ? step.submit_selector : step.selector, status: 'ok', startedAt: Date.now(), endedAt: 0 };
           try {
             if (step.action === 'click' && step.selector) {
               const blocked = await detectBlocked(page, step.selector, opts.screenshotDir, scenario.id, i);
@@ -334,16 +363,33 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
               await page.waitForTimeout(step.ms ?? 500);
             } else if (step.action === 'goto' && step.path) {
               await page.goto(spec.base_url + step.path, { waitUntil: 'domcontentloaded' });
+            } else if (step.action === 'login') {
+              const timeout = step.timeout_ms ?? 10000;
+              const dest = step.url ?? step.path;
+              if (dest) {
+                const target = /^https?:\/\//.test(dest) ? dest : spec.base_url + (dest.startsWith('/') ? dest : `/${dest}`);
+                await page.goto(target, { waitUntil: 'domcontentloaded', timeout });
+              }
+              const username = process.env[envRefName(step.username)!]!;
+              const password = process.env[envRefName(step.password)!]!;
+              await page.fill(step.username_selector!, username, { timeout });
+              await page.fill(step.password_selector!, password, { timeout });
+              await page.click(step.submit_selector!, { timeout });
+              if (step.success_selector) {
+                await page.waitForSelector(step.success_selector, { timeout });
+              } else {
+                await page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
+              }
             } else if (step.action === 'assert_text' && step.selector) {
               const text = await page.textContent(step.selector, { timeout: step.timeout_ms ?? 5000 });
               if (!text?.includes(step.text ?? '')) throw new Error(`assert_text 실패: '${step.text}' 없음 (실제: '${text?.slice(0, 80)}')`);
             }
           } catch (e: any) {
-            if (step.optional) { result.status = 'skipped'; result.detail = e.message.split('\n')[0]; }
+            if (step.optional) { result.status = 'skipped'; result.detail = scrubSecrets(e.message.split('\n')[0]); }
             else {
               result.status = 'infra_error';
-              result.detail = e.message.split('\n')[0];
-              run.infraError = `스텝 ${i}(${step.action} ${step.selector ?? ''}) 실패: ${result.detail}`;
+              result.detail = scrubSecrets(e.message.split('\n')[0]);
+              run.infraError = scrubSecrets(`스텝 ${i}(${step.action} ${result.selector ?? ''}) 실패: ${result.detail}`);
               result.endedAt = Date.now();
               run.steps.push(result);
               break;

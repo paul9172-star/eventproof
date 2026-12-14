@@ -54,6 +54,21 @@ if (path === '/cart') {
     if (bugs.has('5')) track('purchase_done', { value: total }); // B5 옛 이벤트 잔존
     document.querySelector('[data-testid=done]').hidden = false;
   });
+} else if (path === '/login') {
+  // 로그인 헬퍼 검증용 폼. 자격증명을 서버로 보내지 않고 쿠키만 심어 /mypage로 이동한다
+  app.innerHTML = `<h1>로그인</h1><form data-testid="login-form">
+    <label>아이디 <input data-testid="login-username" name="username" autocomplete="username"></label>
+    <label>비밀번호 <input data-testid="login-password" name="password" type="password" autocomplete="current-password"></label>
+    <button data-testid="login-submit" type="submit">로그인</button>
+    <p data-testid="login-error" hidden>아이디와 비밀번호를 입력하세요</p></form>`;
+  document.querySelector('[data-testid=login-form]').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = document.querySelector('[data-testid=login-username]').value;
+    const pw = document.querySelector('[data-testid=login-password]').value;
+    if (!u || !pw) { document.querySelector('[data-testid=login-error]').hidden = false; return; }
+    document.cookie = 'demo_session=logged-in; path=/';
+    location.href = '/mypage';
+  });
 } else if (path === '/mypage') {
   // 로그인 쿠키(demo_session)가 있어야 회원 화면과 mypage_view 이벤트가 나온다 (storage_state 검증용)
   const loggedIn = document.cookie.split(';').some((c) => c.trim().startsWith('demo_session='));

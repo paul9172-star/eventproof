@@ -293,3 +293,79 @@ test('스크린샷 입력 필드 블러: 적용·복원, 값과 레이아웃 불
     await browser.close().catch(() => {});
   }
 });
+
+// login 헬퍼: 자격증명은 env:NAME 참조만, 평문은 설정 오류. 로그인 후 마이페이지 이벤트 통과.
+test('E2E: login 스텝으로 로그인 후 mypage_view 통과, 비밀번호 비노출', { timeout: 60000 }, async () => {
+  const secret = 'unique-login-secret-9f3a';
+  process.env.EVENTPROOF_TEST_USERNAME = 'demo-user-9f3a';
+  process.env.EVENTPROOF_TEST_PASSWORD = secret;
+  try {
+    const spec = parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 400 }
+policy: { undocumented: off }
+scenarios:
+  - id: login-mypage
+    path: "/"
+    steps:
+      - action: login
+        url: "/login"
+        username: env:EVENTPROOF_TEST_USERNAME
+        password: env:EVENTPROOF_TEST_PASSWORD
+        username_selector: "[data-testid=login-username]"
+        password_selector: "[data-testid=login-password]"
+        submit_selector: "[data-testid=login-submit]"
+        success_selector: "[data-testid=member-only]"
+    expect_events: [mypage_view]
+events:
+  mypage_view:
+    max_fires: 1
+    required: { member_tier: { type: string, enum: [gold, silver] } }
+`);
+    const out = await runAll(spec);
+    const findings = judge(spec, out.runs, out.events, out.decodeErrors).findings;
+    assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+    assert.equal(exitCodeFor(spec, findings, out.runs), 0);
+    const blob = JSON.stringify({ runs: out.runs, events: out.events, requests: out.requests.map((r) => ({ url: r.url, body: r.body?.toString('utf8') })) });
+    assert.equal(blob.includes(secret), false, '비밀번호가 실행 결과/리포트 데이터에 남으면 안 됨');
+    assert.equal(blob.includes('demo-user-9f3a'), false, '아이디도 남으면 안 됨');
+  } finally {
+    delete process.env.EVENTPROOF_TEST_USERNAME;
+    delete process.env.EVENTPROOF_TEST_PASSWORD;
+  }
+});
+
+test('login 평문 자격증명·알 수 없는 키·환경변수 없음은 설정 오류, 값 비노출', async () => {
+  const base = (login: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+scenarios:
+  - id: s
+    path: "/login"
+    steps:
+      - action: login
+${login}
+    expect_events: []
+events: {}
+`;
+  const selectors = `        username_selector: "[data-testid=login-username]"
+        password_selector: "[data-testid=login-password]"
+        submit_selector: "[data-testid=login-submit]"`;
+  assert.throws(
+    () => parseSpec(base(`        username: env:U\n        password: plain-secret-123\n${selectors}`)),
+    (e: any) => /평문 자격증명/.test(e.message) && !e.message.includes('plain-secret-123'));
+  assert.throws(
+    () => parseSpec(base(`        username: plain-user\n        password: env:P\n${selectors}`)),
+    (e: any) => /env:NAME/.test(e.message) && !e.message.includes('plain-user'));
+  assert.throws(
+    () => parseSpec(base(`        username: env:U\n        password: env:P\n        password_value: plain-secret-123\n${selectors}`)),
+    (e: any) => /알 수 없는 키/.test(e.message) && !e.message.includes('plain-secret-123'));
+  delete process.env.EVENTPROOF_MISSING_USERNAME;
+  delete process.env.EVENTPROOF_MISSING_PASSWORD;
+  const spec = parseSpec(base(`        username: env:EVENTPROOF_MISSING_USERNAME\n        password: env:EVENTPROOF_MISSING_PASSWORD\n${selectors}`));
+  await assert.rejects(() => runAll(spec), /환경변수 EVENTPROOF_MISSING_USERNAME가 설정되지 않았습니다/);
+});

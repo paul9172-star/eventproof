@@ -70,7 +70,7 @@ export interface EventSpec {
 }
 
 export interface Step {
-  action: 'click' | 'fill' | 'press' | 'select' | 'hover' | 'wait_for' | 'wait_ms' | 'goto' | 'assert_text';
+  action: 'click' | 'fill' | 'press' | 'select' | 'hover' | 'wait_for' | 'wait_ms' | 'goto' | 'assert_text' | 'login';
   selector?: string;
   value?: string;
   key?: string;
@@ -79,6 +79,14 @@ export interface Step {
   ms?: number;
   timeout_ms?: number;
   optional?: boolean;
+  // login 전용. username/password는 env:NAME 참조만 허용한다 (평문은 설정 오류).
+  url?: string;
+  username?: string;
+  password?: string;
+  username_selector?: string;
+  password_selector?: string;
+  submit_selector?: string;
+  success_selector?: string;
 }
 
 export interface ExpectEvent { name: string; within_ms: number }

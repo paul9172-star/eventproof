@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 63개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 65개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -77,6 +77,28 @@ storage_state: ./auth.json
 ```
 
 파일이 없거나 형식이 틀리면 설정 오류(exit 2)로 멈춥니다. `auth.json`은 세션 쿠키 등 자격증명이므로 저장소에 커밋하지 마세요(CI에서는 secret으로 주입). EventProof는 파일 내용을 로그·리포트에 남기지 않습니다.
+
+### 로그인 헬퍼 (login 스텝)
+
+storage_state 없이 시나리오 안에서 직접 로그인할 수도 있습니다. 자격증명은 `env:NAME` 환경변수 참조만 허용하고, YAML 평문 비밀번호는 설정 오류(exit 2)로 거부합니다. 환경변수가 없으면 실행 전에 설정 오류로 멈추며, 자격증명 값은 오류·리포트·이벤트 데이터에 남기지 않습니다(사이트가 패킷에 실어 보내도 정확히 일치하는 부분은 지웁니다).
+
+```yaml
+scenarios:
+  - id: login-mypage
+    path: "/"
+    steps:
+      - action: login
+        url: "/login"                  # 선택. 생략하면 현재 페이지에서 입력
+        username: env:EVENTPROOF_USERNAME
+        password: env:EVENTPROOF_PASSWORD
+        username_selector: "[data-testid=login-username]"
+        password_selector: "[data-testid=login-password]"
+        submit_selector: "[data-testid=login-submit]"
+        success_selector: "[data-testid=member-only]"  # 선택. 로그인 성공 확인
+    expect_events: [mypage_view]
+```
+
+CI에서는 `EVENTPROOF_USERNAME`/`EVENTPROOF_PASSWORD`를 secret으로 주입하세요. 캡차·2FA·소셜 로그인은 자동화하지 않습니다(그 경우 storage_state를 쓰세요).
 
 ## 검출 결과 예시 (실측)
 
@@ -205,7 +227,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
-- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
+- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `login` 스텝(env 참조만 허용·평문 거부·값 비노출), demo-shop `/login`→`/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
 - **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
 
 ### 남은 한계
@@ -213,7 +235,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
 - 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수 불가 — 언로드 이벤트는 `goto` 스텝으로 떠나며 검사하세요.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
-- 로그인을 수행하지는 않으며 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.
+- 캡차·2FA·소셜 로그인은 수행하지 않으며, storage_state 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.
 - gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 E200 메시지에 이 가능성을 힌트로 붙입니다. 후속 이벤트 배치 지연은 스마트 웨이트(기본 상한 8초)가 기다리므로 수동 대기 스텝은 필요 없지만, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
 
 ## 라이선스
