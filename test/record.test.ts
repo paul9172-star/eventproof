@@ -103,3 +103,18 @@ test('E2E record CLI: 비대화형으로 YAML 파일을 만들고 기존 파일�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('record 초안: Meta Pixel provider와 픽셀 ID가 measurement_ids로 들어간다', () => {
+  const event: NormalizedEvent = {
+    name: 'Purchase', properties: { value: 24000, currency: 'KRW' },
+    meta: { pixel_id: '123456789012345' }, fidelity: 'wire', provider: 'meta',
+    requestId: 'req_meta', eventIndex: 0, ts: Date.now(), scenarioId: 'recorded-flow', stepIndex: 0,
+    rawUrl: '', rawPreview: '',
+  };
+  const yaml = buildRecordDraft({
+    baseUrl: 'http://127.0.0.1:4173', path: '/checkout', provider: 'meta', steps: [], events: [event],
+  });
+  const spec = parseSpec(yaml);
+  assert.equal(spec.provider, 'meta');
+  assert.deepEqual(spec.measurement_ids, ['123456789012345']);
+});

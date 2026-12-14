@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { ConfigError, Scenario, Spec, Step } from './types';
 
-const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'custom'];
+const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'meta', 'custom'];
 const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text', 'login'];
 const ENV_REF = /^env:([A-Za-z_][A-Za-z0-9_]*)$/;
 const LOGIN_KEYS = ['action', 'url', 'path', 'username', 'password', 'username_selector', 'password_selector', 'submit_selector', 'success_selector', 'timeout_ms', 'optional'];

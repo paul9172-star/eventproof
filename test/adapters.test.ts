@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { ga4Adapter } from '../src/adapters/ga4';
-import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../src/adapters/others';
+import { amplitudeAdapter, makeCustomAdapter, metaAdapter, mixpanelAdapter } from '../src/adapters/others';
 import { CapturedRequest } from '../src/core/types';
 
 const req = (url: string, body = '', method = 'POST'): CapturedRequest => ({
@@ -130,4 +130,57 @@ test('custom: ndjson', () => {
   const a = makeCustomAdapter({ match: '^https://x\\.io/log', format: 'ndjson', event_name: '$.name', properties: '$.props' });
   const evs = a.decode(req('https://x.io/log', '{"name":"a","props":{}}\n{"name":"b","props":{}}'));
   assert.deepEqual(evs.map((e) => e.name), ['a', 'b']);
+});
+
+test('meta: img 비콘 GET cd[...] 디코딩, 타입 복원, 식별자는 meta로', () => {
+  const url = 'https://www.facebook.com/tr/?id=123456789012345&ev=Purchase&dl=http%3A%2F%2F127.0.0.1%2Fcheckout'
+    + '&cd[value]=24000&cd[currency]=KRW&cd[content_ids]=%5B%22sku_9%22%5D&cd[num_items]=2&cd[is_member]=true'
+    + '&ud[em]=abc123hash&fbp=fb.1.123.456&eid=evt-1&v=2.9.447&rqm=GET';
+  const r = req(url, '', 'GET');
+  assert.ok(metaAdapter.matches(r));
+  const [e] = metaAdapter.decode(r);
+  assert.equal(e!.name, 'Purchase');
+  assert.equal(e!.properties.value, 24000);
+  assert.equal(e!.properties.currency, 'KRW');
+  assert.deepEqual(e!.properties.content_ids, ['sku_9']);
+  assert.equal(e!.properties.num_items, 2);
+  assert.equal(e!.properties.is_member, true);
+  assert.equal(e!.meta.pixel_id, '123456789012345');
+  assert.deepEqual(e!.meta.user_data, { em: 'abc123hash' });
+  assert.equal(e!.meta.fbp, 'fb.1.123.456');
+  assert.equal(e!.meta.transport, 'img-beacon');
+  assert.equal(e!.properties.em, undefined);
+});
+
+test('meta: 문자열 금액은 문자열로 남는다(E201 근거), ev 없으면 decodeError', () => {
+  const [e] = metaAdapter.decode(req(
+    'https://www.facebook.com/tr/?id=123&ev=Purchase&cd[value]=24%2C000%EC%9B%90&cd[currency]=KRW', '', 'GET'));
+  assert.equal(e!.properties.value, '24,000원');
+  const bad = req('https://www.facebook.com/tr/?id=123', '', 'GET');
+  assert.deepEqual(metaAdapter.decode(bad), []);
+  assert.ok(metaAdapter.decodeError!(bad));
+  // signals/config는 매칭되지 않는다
+  assert.equal(metaAdapter.matches(req('https://connect.facebook.net/signals/config/123?v=2.9.447', '', 'GET')), false);
+});
+
+test('meta: sendBeacon POST multipart와 formPOST urlencoded', () => {
+  const boundary = '----WebKitFormBoundaryTEST';
+  const multipart = [`--${boundary}`, 'Content-Disposition: form-data; name="id"', '', '123456789012345',
+    `--${boundary}`, 'Content-Disposition: form-data; name="ev"', '', 'Purchase',
+    `--${boundary}`, 'Content-Disposition: form-data; name="cd[value]"', '', '24000',
+    `--${boundary}`, 'Content-Disposition: form-data; name="cd[currency]"', '', 'KRW',
+    `--${boundary}`, 'Content-Disposition: form-data; name="rqm"', '', 'SB', `--${boundary}--`, ''].join('\r\n');
+  const r1: CapturedRequest = { ...req('https://www.facebook.com/tr/', multipart),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+  const [e1] = metaAdapter.decode(r1);
+  assert.equal(e1!.name, 'Purchase');
+  assert.equal(e1!.properties.value, 24000);
+  assert.equal(e1!.meta.transport, 'sendbeacon-multipart');
+
+  const r2: CapturedRequest = { ...req('https://www.facebook.com/tr/',
+    'id=123&ev=Lead&cd[value]=100&cd[currency]=KRW&rqm=formPOST'),
+    headers: { 'content-type': 'application/x-www-form-urlencoded' } };
+  const [e2] = metaAdapter.decode(r2);
+  assert.equal(e2!.name, 'Lead');
+  assert.equal(e2!.meta.transport, 'form-post');
 });

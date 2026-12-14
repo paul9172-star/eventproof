@@ -62,6 +62,9 @@ export const SDK_AUTO_EVENTS: Record<ProviderId, ReadonlySet<string>> = {
     '$mp_input_change', '$mp_scroll', '$mp_page_leave', '$mp_form_submit',
     '$mp_page_view', '$mp_element_clicked', '$mp_page_scroll',
   ]),
+  // Meta Pixel 자동 이벤트(Microdata 등 자동 수집)는 config 의존이라 기본 허용 목록을 두지 않는다.
+  // PageView 등 표준 이벤트도 명시 발사가 원칙이라 택소노미 판정을 그대로 받는다.
+  meta: new Set(),
   custom: new Set(),
 };
 
@@ -201,7 +204,7 @@ export function judge(spec: Spec, runs: ScenarioRun[], events: NormalizedEvent[]
   // measurement id
   if (spec.measurement_ids?.length) {
     for (const e of events) {
-      const tid = e.meta.tid as string | undefined;
+      const tid = (e.meta.tid ?? e.meta.pixel_id) as string | undefined;
       if (tid && !spec.measurement_ids.includes(tid)) {
         findings.push(mk('E500', {
           scenarioId: e.scenarioId, event: e.name,

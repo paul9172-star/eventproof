@@ -53,7 +53,8 @@
     "amplitude",
     "mixpanel",
     "playwright",
-    "taxonomy"
+    "taxonomy",
+    "meta-pixel"
   ],
   "publishConfig": {
     "access": "public"

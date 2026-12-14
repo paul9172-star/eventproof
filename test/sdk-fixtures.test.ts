@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ga4Adapter } from '../src/adapters/ga4';
-import { amplitudeAdapter, mixpanelAdapter } from '../src/adapters/others';
+import { amplitudeAdapter, metaAdapter, mixpanelAdapter } from '../src/adapters/others';
 import { Adapter, CapturedRequest, DecodedEvent } from '../src/core/types';
 
 /**
@@ -158,4 +158,21 @@ test('실 SDK Mixpanel 구형 2.7.0: GET /track/?data=base64, img 비콘, verbos
     assert.equal(evs[0]!.meta.distinct_id, 'fake-user-1', id);
     assert.equal(evs[0]!.properties.token, undefined, id);
   }
+});
+
+test('실 SDK Meta Pixel: img 비콘 GET 3건 + sendBeacon POST multipart 1건', () => {
+  const reqs = requests('meta', 'pageview-purchase-custom-longpayload');
+  // multipart 본문은 boundary가 content-type 헤더에 있어 픽스처(헤더 제거)에서는 본문 접두사로 판별한다
+  const evs = decodeAll(metaAdapter, reqs);
+  assert.deepEqual(evs.map((e) => e.name), ['PageView', 'Purchase', 'CheckoutCompleted', 'LongPayload']);
+  const purchase = evs[1]!;
+  assert.equal(purchase.properties.value, 24000);
+  assert.equal(purchase.properties.currency, 'KRW');
+  assert.deepEqual(purchase.properties.content_ids, ['sku_9']);
+  assert.deepEqual(purchase.properties.contents, [{ id: 'sku_9', quantity: 2, item_price: 12000 }]);
+  assert.equal(purchase.meta.pixel_id, '123456789012345');
+  assert.equal(purchase.meta.transport, 'img-beacon');
+  assert.equal(evs[2]!.properties.is_member, true);
+  assert.equal(evs[3]!.meta.transport, 'sendbeacon-multipart');
+  assert.equal(evs[3]!.properties.value, 100);
 });

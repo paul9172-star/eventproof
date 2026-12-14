@@ -170,3 +170,92 @@ function customDocs(req: CapturedRequest, cfg: CustomConfig): any[] | null {
 function parseJson(req: CapturedRequest): any | null {
   try { return JSON.parse(bodyText(req.body, req.headers)); } catch { return null; }
 }
+
+/* ---------------- Meta Pixel ----------------
+ * 실 SDK(fbevents.js 2.9.447, 2026-12-14 캡처) 기준:
+ * - 엔드포인트는 www.facebook.com/tr/ (img 비콘 GET이 기본형)
+ * - URL이 길어지면 sendBeacon POST(multipart/form-data, rqm=SB)로 전환되고,
+ *   구형 formPOST(application/x-www-form-urlencoded)도 있을 수 있다.
+ * - 이벤트 이름은 ev, 픽셀 ID는 id, 커스텀 데이터는 cd[key]=값.
+ *   배열/객체는 JSON 문자열(cd[content_ids]=["sku_9"]), 숫자와 불리언은
+ *   문자열로 실리므로 디코딩 시 타입을 복원한다. 문자열 금액("24,000원")은
+ *   숫자로 파싱되지 않아 그대로 남아 E201 판정 근거가 된다.
+ * - ud[key](고급 매칭 해시)·fbp/fbc/eid 등 식별자는 properties가 아닌 meta로.
+ * signals/config 스크립트 요청은 /tr이 아니라 매칭되지 않는다.
+ */
+const META_HOSTS = ['www.facebook.com', 'facebook.com', 'connect.facebook.net'];
+export const metaAdapter: Adapter = {
+  id: 'meta',
+  matches(req) {
+    const { host, path } = hostPath(req);
+    if (!/^\/tr\/?$/.test(path)) return false;
+    if (META_HOSTS.includes(host)) return true;
+    if (!isLocal(host)) return false;
+    // 로컬 스텁 경유: /tr 경로만으로는 다른 앱 API와 겹칠 수 있어 ev+id를 요구한다
+    const params = metaParams(req);
+    return params.has('ev') && params.has('id');
+  },
+  decode(req) {
+    const params = metaParams(req);
+    const name = params.get('ev');
+    if (!name) return [];
+    const properties: Record<string, unknown> = {};
+    const meta: Record<string, unknown> = { transport: metaTransport(req) };
+    const userData: Record<string, unknown> = {};
+    for (const [k, v] of params.entries()) {
+      const cd = k.match(/^cd\[([^\]]+)\]$/);
+      if (cd) { properties[cd[1]!] = metaValue(v); continue; }
+      const ud = k.match(/^ud\[([^\]]+)\]$/);
+      if (ud) { userData[ud[1]!] = v; continue; }
+      if (k === 'id') meta.pixel_id = v;
+      else if (['dl', 'rl', 'ts', 'v', 'r', 'ec', 'fbp', 'fbc', 'eid', 'rqm', 'noscript'].includes(k)) meta[k] = v;
+    }
+    if (Object.keys(userData).length) meta.user_data = userData;
+    return [{ name, properties, meta, fidelity: 'wire' }];
+  },
+  decodeError(req) {
+    return metaParams(req).has('ev') ? null : 'Meta Pixel 패킷에서 ev(이벤트 이름)를 찾지 못함';
+  },
+};
+
+function metaTransport(req: CapturedRequest): string {
+  if (req.method.toUpperCase() === 'GET') return 'img-beacon';
+  const ct = (req.headers['content-type'] ?? '').toLowerCase();
+  if (ct.includes('multipart/form-data') || bodyText(req.body, req.headers).startsWith('--')) return 'sendbeacon-multipart';
+  return 'form-post';
+}
+
+/** 쿼리 + 본문(urlencoded/multipart)을 하나의 파라미터 맵으로 합친다 (본문 우선) */
+function metaParams(req: CapturedRequest): URLSearchParams {
+  const params = new URLSearchParams();
+  try { for (const [k, v] of new URL(req.url).searchParams.entries()) params.set(k, v); } catch { /* */ }
+  const text = bodyText(req.body, req.headers);
+  if (!text) return params;
+  const ct = (req.headers['content-type'] ?? '').toLowerCase();
+  if (ct.includes('multipart/form-data') || text.startsWith('--')) {
+    for (const [k, v] of parseMultipart(text)) params.set(k, v);
+  } else if (text.includes('=')) {
+    for (const [k, v] of new URLSearchParams(text).entries()) params.set(k, v);
+  }
+  return params;
+}
+
+function parseMultipart(text: string): [string, string][] {
+  const out: [string, string][] = [];
+  const re = /Content-Disposition:\s*form-data;\s*name="([^"]+)"\r?\n\r?\n([\s\S]*?)(?=\r?\n--)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) out.push([m[1]!, m[2]!]);
+  return out;
+}
+
+/** cd 값 타입 복원: JSON 배열/객체, 숫자, 불리언. 그 외는 문자열 그대로 */
+function metaValue(v: string): unknown {
+  const t = v.trim();
+  if ((t.startsWith('[') && t.endsWith(']')) || (t.startsWith('{') && t.endsWith('}'))) {
+    try { return JSON.parse(t); } catch { return v; }
+  }
+  if (t === 'true') return true;
+  if (t === 'false') return false;
+  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  return v;
+}

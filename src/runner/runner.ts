@@ -11,13 +11,14 @@ import { maskPreview, maskUrl } from '../core/mask';
 import { startStubServer, StubServer } from './stub';
 import { detectSessionExpiry, hasAuthContext, intendsLoginScreen } from './session';
 import { ga4Adapter } from '../adapters/ga4';
-import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../adapters/others';
+import { amplitudeAdapter, makeCustomAdapter, metaAdapter, mixpanelAdapter } from '../adapters/others';
 
 export function adapterFor(spec: Spec): Adapter {
   switch (spec.provider) {
     case 'ga4': return ga4Adapter;
     case 'amplitude': return amplitudeAdapter;
     case 'mixpanel': return mixpanelAdapter;
+    case 'meta': return metaAdapter;
     case 'custom': return makeCustomAdapter(spec.custom!);
   }
 }
@@ -297,7 +298,8 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         const origBeacon = navigator.sendBeacon?.bind(navigator);
         if (origBeacon) {
           navigator.sendBeacon = (url: string, data?: BodyInit | null) => {
-            const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString() : '';
+            const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString()
+              : data instanceof FormData ? new URLSearchParams([...data.entries()].map(([k, v]) => [k, String(v)])).toString() : '';
             if (data instanceof OrigBlob) {
               const known = blobText.get(data);
               if (known !== undefined) copy(String(url), 'POST', known);
@@ -311,7 +313,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           try {
             const url = typeof input === 'string' ? input : input.url;
             const body = typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : '';
-            if (body || String(url).includes('collect') || String(url).includes('track')) copy(String(url), init?.method ?? 'GET', body);
+            if (body || String(url).includes('collect') || String(url).includes('track') || /\/tr\/?(\?|$)/.test(String(url))) copy(String(url), init?.method ?? 'GET', body);
           } catch { /* */ }
           return origFetch(input, init);
         };

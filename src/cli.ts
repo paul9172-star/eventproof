@@ -38,6 +38,7 @@ async function main(): Promise<number> {
       'ga4        /g/collect 쿼리·배치 본문, ep./epn. 구분, pr1..prN → items[]',
       'amplitude  /2/httpapi·/batch JSON events[], $identify 무시',
       'mixpanel   /track JSON / form data=base64 / query data= (URL-safe 포함)',
+      'meta       facebook.com/tr img 비콘 GET / sendBeacon POST, cd[...] 커스텀 데이터',
       'custom     YAML의 match/format/event_name(JSONPath-lite) 매핑',
     ].join('\n'));
     return 0;
@@ -45,10 +46,10 @@ async function main(): Promise<number> {
   if (cmd === 'record') {
     const positional = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : undefined;
     const url = positional ?? argValue('--url');
-    if (!url) throw new ConfigError('사용법: eventproof record <url> [--out .eventproof.yaml] [--wait-ms 5000] [--click <selector>] [--provider auto|ga4|amplitude|mixpanel] [--headed] [--storage-state auth.json] [--force]');
+    if (!url) throw new ConfigError('사용법: eventproof record <url> [--out .eventproof.yaml] [--wait-ms 5000] [--click <selector>] [--provider auto|ga4|amplitude|mixpanel|meta] [--headed] [--storage-state auth.json] [--force]');
     const providerArg = argValue('--provider') ?? 'auto';
-    if (!['auto', 'ga4', 'amplitude', 'mixpanel'].includes(providerArg)) {
-      throw new ConfigError(`--provider는 auto|ga4|amplitude|mixpanel 중 하나여야 합니다 (실제: ${providerArg}). custom은 기존 설정이 필요해 record 자동 감지 대상이 아닙니다`);
+    if (!['auto', 'ga4', 'amplitude', 'mixpanel', 'meta'].includes(providerArg)) {
+      throw new ConfigError(`--provider는 auto|ga4|amplitude|mixpanel|meta 중 하나여야 합니다 (실제: ${providerArg}). custom은 기존 설정이 필요해 record 자동 감지 대상이 아닙니다`);
     }
     const waitArg = argValue('--wait-ms') ?? argValue('--wait');
     const waitMs = waitArg === undefined ? undefined : Number(waitArg);
@@ -97,7 +98,7 @@ async function main(): Promise<number> {
     console.log('         [--baseline eventproof-baseline.json|auto] [--update-baseline]');
     console.log('         [--pr-comment] [--artifact-url URL]   # 토큰/PR은 GITHUB_TOKEN·GITHUB_REPOSITORY·이벤트에서 읽음');
     console.log('       eventproof record <url> [--out .eventproof.yaml] [--wait-ms 5000] [--click <selector>]');
-    console.log('         [--provider auto|ga4|amplitude|mixpanel] [--headed] [--storage-state auth.json] [--force]');
+    console.log('         [--provider auto|ga4|amplitude|mixpanel|meta] [--headed] [--storage-state auth.json] [--force]');
     console.log('       eventproof adapters');
     return cmd ? 2 : 0;
   }

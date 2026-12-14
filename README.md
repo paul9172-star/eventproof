@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 69개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 80개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -35,7 +35,7 @@ npx eventproof record http://127.0.0.1:3000/checkout \
 npx eventproof record http://127.0.0.1:3000 --headed --out .eventproof.yaml
 ```
 
-- GA4/Amplitude/Mixpanel 중 가장 많이 관찰된 provider를 자동 선택합니다(`--provider`로 고정 가능). 다른 provider 이벤트는 덤프에는 보이지만 초안에서는 제외됐다고 알려줍니다. `custom`은 기존 매핑 설정이 필요해 자동 감지 대상이 아닙니다.
+- GA4/Amplitude/Mixpanel/Meta Pixel 중 가장 많이 관찰된 provider를 자동 선택합니다(`--provider`로 고정 가능). 다른 provider 이벤트는 덤프에는 보이지만 초안에서는 제외됐다고 알려줍니다. `custom`은 기존 매핑 설정이 필요해 자동 감지 대상이 아닙니다.
 - 관찰된 이벤트 이름·속성 존재 여부·타입·발사 횟수로 `required`/`optional`, `min_fires`/`max_fires`를 추론합니다. 1회 탐색 기준 초안이므로 의도한 택소노미인지 검토 후 커밋하세요.
 - 수동 클릭은 `data-testid`·`id`·`aria-label`·`name` 우선 셀렉터로 기록합니다. 입력값 자체는 기록하지 않습니다.
 - 애널리틱스 요청은 route 인터셉트와 전송 후킹으로 가로채 실제 벤더로 보내지 않습니다. 출력 파일이 이미 있으면 `--force` 없이는 덮어쓰지 않습니다.
@@ -219,7 +219,7 @@ exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프
 
 ```
 src/core/      types · spec(YAML→Spec) · judge(판정 엔진, 순수 함수)
-src/adapters/  ga4 · amplitude · mixpanel · custom (+공통 decode 유틸)
+src/adapters/  ga4 · amplitude · mixpanel · meta · custom (+공통 decode 유틸)
 src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹 + M3 로컬 스텁 서버, 클릭 가려짐 검사
 src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
 src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
@@ -234,13 +234,13 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 캡처는 provider 요청을 가로채 204로 응답하므로 **실제 벤더로 데이터가 나가지 않습니다.** GA4 숫자 판정은 wire 규칙을 따릅니다: `epn.value`(숫자 선언)는 통과, `ep.value="24,000원"`(문자열 선언)은 E201, JSON 숫자 문자열은 lenient 정책에 따라 I910 info.
 
-어댑터 4종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track/`(form `data=`JSON이 현행 SDK 기본형, 구형 base64·JSON body·query `data=`도 지원), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
+어댑터 5종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track/`(form `data=`JSON이 현행 SDK 기본형, 구형 base64·JSON body·query `data=`도 지원), Meta Pixel `facebook.com/tr`(img 비콘 GET·sendBeacon POST multipart·formPOST, `cd[...]` 커스텀 데이터 타입 복원, `ud[...]`·`fbp`/`fbc`/`eid`는 meta), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
 
 ## 검증 완료 / 남은 한계
 
 ### 검증 완료 (2026-12-14)
 - **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
-- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성)·구형 2.7.0 GET `/track/?data=`base64·img 비콘(`img=1`)·verbose(`/decide/` 비매칭). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
+- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성)·구형 2.7.0 GET `/track/?data=`base64·img 비콘(`img=1`)·verbose(`/decide/` 비매칭), Meta Pixel fbevents.js 2.9.447 img 비콘 GET(PageView·Purchase·커스텀)·긴 페이로드 sendBeacon POST multipart 전환(`disableConfigLoading`으로 signals/config 없이 가짜 픽셀 ID 발사). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. 시나리오 종료 시에도 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수하므로 `goto` 스텝 없이 종료만으로 언로드 이벤트를 검사할 수 있습니다(`capture.unload_flush: false`로 끌 수 있음, blocked/infra 시나리오는 생략). M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
 - **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `login` 스텝(env 참조만 허용·평문 거부·값 비노출), demo-shop `/login`→`/mypage` E2E 검증. 만료 세션으로 로그인 화면에 떨어지면 `E100`에 "세션 만료 의심"을 구분 표시하고, 원래 로그인 화면 검사·결제 비밀번호 필드 등 오탐 케이스는 제외함을 E2E로 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
@@ -248,7 +248,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 ### 남은 한계
 - 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다. `record`로 실제 탐색에서 초안을 만들 수 있지만, 탐색하지 않은 경로는 여전히 검사 범위 밖입니다.
-- GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
+- GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). Meta Pixel은 지원하지만 그 외 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트(Conversions API 포함)는 범위 밖입니다.
 - 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 알려진 SDK 자동 이벤트는 기본 허용 목록으로 `W400`에서 제외하며, 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
 - 캡차·2FA·소셜 로그인은 수행하지 않습니다. 세션 만료 감지는 로그인 화면 휴리스틱이라, 로그인 화면으로 떨어지지 않는 만료(빈 화면·API 401만 반환 등)나 특이한 로그인 UI는 구분 표시 없이 일반 누락(`E100`)으로 보일 수 있습니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.

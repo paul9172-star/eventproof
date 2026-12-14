@@ -1,4 +1,4 @@
-export type ProviderId = 'ga4' | 'amplitude' | 'mixpanel' | 'custom';
+export type ProviderId = 'ga4' | 'amplitude' | 'mixpanel' | 'meta' | 'custom';
 export type Severity = 'error' | 'warning' | 'info';
 
 export type FindingCode =

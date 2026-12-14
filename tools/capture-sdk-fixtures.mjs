@@ -12,6 +12,7 @@
  *   curl -s "https://www.googletagmanager.com/gtag/js?id=G-FAKE000000" -o gtag.js
  *   cp node_modules/@amplitude/analytics-browser/lib/scripts/amplitude-min.umd.js amplitude.js
  *   cp node_modules/mixpanel-browser/dist/mixpanel.umd.js mixpanel.js
+ *   curl -s "https://connect.facebook.net/en_US/fbevents.js" -o fbevents.js
  * 구형 Mixpanel(legacy-* 시나리오): npm pack mixpanel-browser@2.7.0 으로 받은
  * mixpanel.min.js+snippet(MIXPANEL_LIB_URL을 로컬 경로로 치환)을 로컬 서빙해
  * 기본 GET base64·img:true·verbose:true 세 변형을 같은 방식으로 캡처했다.
@@ -33,6 +34,7 @@ const FILES = {
   '/gtag.js': path.join(sdkDir, 'gtag.js'),
   '/amplitude.js': path.join(sdkDir, 'amplitude.js'),
   '/mixpanel.js': path.join(sdkDir, 'mixpanel.js'),
+  '/fbevents.js': path.join(sdkDir, 'fbevents.js'),
 };
 for (const [route, file] of Object.entries(FILES)) {
   if (!fs.existsSync(file)) { console.error(`SDK 파일 없음: ${file} (${route}) — 파일 상단 준비 절차 참고`); process.exit(2); }
@@ -130,9 +132,27 @@ window.__fire = () => {
   if (mixpanel.flush) mixpanel.flush();
 };
 </script>`,
+  '/meta.html': `<!doctype html><meta charset="utf-8"><title>meta capture</title>
+<script>
+!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','/fbevents.js');
+// signals/config(픽셀별 설정 스크립트) 없이 발사하기 위한 내부 플래그.
+// config를 받으려면 실제 픽셀 ID가 필요하므로 가짜 ID 캡처에서는 이 방식만 가능하다.
+fbq.disableConfigLoading = true;
+fbq('set', 'autoConfig', false, '123456789012345');
+fbq('init', '123456789012345');
+window.__fire = () => {
+  fbq('track', 'PageView');
+  fbq('track', 'Purchase', { value: 24000, currency: 'KRW', content_ids: ['sku_9'],
+    content_type: 'product', num_items: 2, contents: [{ id: 'sku_9', quantity: 2, item_price: 12000 }] });
+  fbq('trackCustom', 'CheckoutCompleted', { value: 24000, currency: 'KRW', coupon: 'FAKE10', is_member: true });
+  // URL 길이 상한을 넘겨 sendBeacon POST(multipart)로 전환되는 형태까지 캡처
+  fbq('trackCustom', 'LongPayload', { value: 100, currency: 'KRW', note: 'x'.repeat(4000) });
+};
+</script>`,
 };
 
 function vendorResponse(url) {
+  if (url.includes('facebook.com/tr')) return { status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') };
   if (url.includes('amplitude.com')) return { status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, events_ingested: 1, payload_size_bytes: 0, server_upload_time: Date.now() }) };
   if (url.includes('mixpanel.com')) return { status: 200, contentType: 'text/plain', body: '1' };
   return { status: 204, body: '' };

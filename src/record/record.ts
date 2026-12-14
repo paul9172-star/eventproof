@@ -8,7 +8,7 @@ import { validateStorageState } from '../core/spec';
 import { maskPreview, maskUrl } from '../core/mask';
 import { findChromium } from '../runner/runner';
 import { ga4Adapter } from '../adapters/ga4';
-import { amplitudeAdapter, mixpanelAdapter } from '../adapters/others';
+import { amplitudeAdapter, metaAdapter, mixpanelAdapter } from '../adapters/others';
 
 export type RecordProvider = Exclude<ProviderId, 'custom'>;
 
@@ -23,7 +23,7 @@ export interface RecordOptions {
   waitMs?: number;
   /** 비대화형 탐색용 클릭 셀렉터(순서대로 실행) */
   clicks?: string[];
-  /** auto면 GA4/Amplitude/Mixpanel 중 가장 많이 관찰된 provider를 고른다. custom은 기존 설정이 필요해 record 대상이 아니다. */
+  /** auto면 GA4/Amplitude/Mixpanel/Meta 중 가장 많이 관찰된 provider를 고른다. custom은 기존 설정이 필요해 record 대상이 아니다. */
   provider?: RecordProvider | 'auto';
   headed?: boolean;
   storageState?: string;
@@ -54,7 +54,7 @@ export interface RecordResult {
   durationMs: number;
 }
 
-const ADAPTERS: Adapter[] = [ga4Adapter, amplitudeAdapter, mixpanelAdapter];
+const ADAPTERS: Adapter[] = [ga4Adapter, amplitudeAdapter, mixpanelAdapter, metaAdapter];
 
 function adapterMatching(req: CapturedRequest): Adapter | undefined {
   return ADAPTERS.find((a) => a.matches(req));
@@ -135,7 +135,9 @@ export function buildRecordDraft(input: RecordDraftInput): string {
   for (const event of input.events) if (!expectEvents.includes(event.name)) expectEvents.push(event.name);
   const measurementIds = input.provider === 'ga4'
     ? [...new Set(input.events.map((e) => e.meta.tid).filter((v): v is string => typeof v === 'string' && /^G-[A-Z0-9-]+$/i.test(v)))]
-    : [];
+    : input.provider === 'meta'
+      ? [...new Set(input.events.map((e) => e.meta.pixel_id).filter((v): v is string => typeof v === 'string' && /^\d+$/.test(v)))]
+      : [];
   const draft: Record<string, unknown> = {
     version: 1,
     base_url: input.baseUrl,
@@ -170,7 +172,7 @@ function parseRecordUrl(raw: string): URL {
 
 /**
  * 페이지를 열어 애널리틱스 패킷을 캡처하고 YAML 초안을 만든다.
- * GA4/Amplitude/Mixpanel 요청은 route 인터셉트와 전송 후킹으로 가로채
+ * GA4/Amplitude/Mixpanel/Meta 요청은 route 인터셉트와 전송 후킹으로 가로채
  * 실제 벤더로 보내지 않는다. headed에서는 수동 클릭 셀렉터도 기록한다.
  */
 export async function recordPage(options: RecordOptions): Promise<RecordResult> {
@@ -312,6 +314,8 @@ export async function recordPage(options: RecordOptions): Promise<RecordResult> 
             && (local || ['api2.amplitude.com', 'api.eu.amplitude.com'].includes(u.hostname))) return true;
           if (/\/track\/?$/.test(u.pathname)
             && (local || ['api.mixpanel.com', 'api-eu.mixpanel.com', 'api-in.mixpanel.com', 'api-js.mixpanel.com'].includes(u.hostname))) return true;
+          if (/^\/tr\/?$/.test(u.pathname)
+            && (local || ['www.facebook.com', 'facebook.com', 'connect.facebook.net'].includes(u.hostname))) return true;
           return false;
         } catch { return false; }
       };
@@ -358,7 +362,8 @@ export async function recordPage(options: RecordOptions): Promise<RecordResult> 
       if (origBeacon) {
         navigator.sendBeacon = (url: string, data?: BodyInit | null) => {
           if (!isAnalytics(String(url))) return origBeacon(url, data);
-          const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString() : '';
+          const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString()
+            : data instanceof FormData ? new URLSearchParams([...data.entries()].map(([k, v]) => [k, String(v)])).toString() : '';
           if (data instanceof OrigBlob) {
             const known = blobText.get(data);
             if (known !== undefined) copy(String(url), 'POST', known);
