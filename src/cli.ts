@@ -41,11 +41,12 @@ async function main(): Promise<number> {
   if (arg('--base-url')) spec.base_url = arg('--base-url')!.replace(/\/$/, '');
   const reporters = (arg('--reporter') ?? 'cli').split(',');
   const startedAt = Date.now();
-  const { runs, events, decodeErrors } = await runAll(spec, {
+  const { runs, events, decodeErrors, stubUrl } = await runAll(spec, {
     scenarioIds: arg('--scenario')?.split(','),
     tags: arg('--tag')?.split(','),
     screenshotDir: path.join(process.cwd(), 'eventproof-artifacts'),
   });
+  if (stubUrl) console.log(`M3 스텁   ${stubUrl} (SDK 엔드포인트 오버라이드 주소)`);
   const judged = judge(spec, runs, events, decodeErrors);
 
   // 기준선 diff: 기존 결함은 숨기고 신규만 표시·실패 판정 (명세 §6.4-3)

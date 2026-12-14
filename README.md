@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 42개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 45개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -26,6 +26,17 @@ npm test                          # 단위 + 실 SDK 픽스처 + E2E 42개
 node dist/cli.js run --config .eventproof.yaml --reporter cli,html,json
 node dist/cli.js adapters         # 지원 어댑터 목록
 ```
+
+## 캡처 모드 (M1/M2/M3)
+
+기본은 M1(route 인터셉트)+M2(sendBeacon/fetch 후킹)입니다. SDK 엔드포인트를 로컬 스텁 서버로 돌리는 M3도 쓸 수 있습니다. 요청이 애초에 스텁으로 오므로 Chromium unload route bypass가 무의미해지고, 실제 벤더로 데이터가 나가지 않습니다.
+
+```yaml
+capture: { mode: stub }
+endpoint_override: "http://127.0.0.1:8787"   # 생략하면 자동 포트
+```
+
+테스트 환경 SDK 설정에서 엔드포인트를 스텁 주소로 바꾸세요: GA4 `transport_url`, Amplitude `serverUrl`, Mixpanel `api_host`. 자동 포트를 쓰면 러너가 페이지에 `window.__EVENTPROOF_ENDPOINT__`로 주소를 노출합니다. 스텁으로 간 요청은 스텁(wire)이 정본이며, 같은 요청의 M1/M2 복사본은 중복 계상하지 않습니다. 벤더 주소로 나간 요청은 기존대로 M1이 가로챕니다.
 
 ## 검출 결과 예시 (실측)
 
@@ -131,7 +142,7 @@ exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프
 ```
 src/core/      types · spec(YAML→Spec) · judge(판정 엔진, 순수 함수)
 src/adapters/  ga4 · amplitude · mixpanel · custom (+공통 decode 유틸)
-src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹, 클릭 가려짐 검사
+src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹 + M3 로컬 스텁 서버, 클릭 가려짐 검사
 src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
 src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
 action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
@@ -153,7 +164,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **외부 실전 측정 (2026-12-14)**: 공개 사이트 70곳을 방문해(정상 방문 52곳, 벤더 전송은 인터셉트로 차단) 실제 GA4 패킷을 캡처했습니다. 이벤트 포함 GA4 `/g/collect` 패킷 16건 전부 디코딩 성공(100%, 이벤트 17건), 이 과정에서 `stats.g.doubleclick.net` 경유 collect 미매칭을 발견해 수정했습니다. Amplitude/Mixpanel 실전 패킷은 관찰되지 않았고, 택소노미가 없어 결함 판정이 아닌 디코딩·관찰 수준입니다. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
-- **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드는 미구현입니다(로컬 `/g/collect` 매칭으로 데모는 동작).
+- **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드(`capture.mode: stub`)도 구현해 스텁으로 쏜 이벤트가 M1/M2 복사본과 중복 계상되지 않음을 E2E로 검증했습니다.
 - 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
 - 로그인(`storage_state`), PII 마스킹은 패킷 미리보기의 기본 키 마스킹만 구현했습니다.
 - demo-shop은 GA4 wire 형식을 흉내 낸 정적 페이지입니다. 실제 SDK 연동 데모가 아닙니다.

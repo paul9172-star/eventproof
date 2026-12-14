@@ -6,6 +6,7 @@ import {
   Adapter, BlockedStep, CapturedRequest, DecodeError, InfraError,
   NormalizedEvent, Scenario, ScenarioRun, Spec, StepResult,
 } from '../core/types';
+import { startStubServer, StubServer } from './stub';
 import { ga4Adapter } from '../adapters/ga4';
 import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../adapters/others';
 
@@ -44,6 +45,8 @@ export interface RunOutput {
   events: NormalizedEvent[];
   decodeErrors: DecodeError[];
   requests: CapturedRequest[];
+  /** capture.mode: stub일 때 스텁 서버 주소 (SDK 엔드포인트 오버라이드 값) */
+  stubUrl?: string;
 }
 
 const MASK_KEYS = ['uid', 'email', 'phone', 'user_id', 'distinct_id'];
@@ -72,6 +75,27 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
     (!opts.scenarioIds?.length || opts.scenarioIds.includes(s.id)) &&
     (!opts.tags?.length || (s.tags ?? []).some((t) => opts.tags!.includes(t))));
 
+  // M3 stub: SDK 엔드포인트를 로컬 스텁으로 돌리는 모드 (명세 §5.5).
+  // 스텁 요청은 현재 시나리오의 capture로 위임한다. 시나리오 밖 요청은 버린다.
+  let stub: StubServer | undefined;
+  let activeCapture: ((req: CapturedRequest) => void) | null = null;
+  let activeScenarioId = '';
+  let activeStep = -1;
+  if (spec.capture.mode === 'stub') {
+    try {
+      stub = await startStubServer(spec.endpoint_override, (r) => {
+        activeCapture?.({
+          id: `req_${++reqSeq}`, url: r.url, method: r.method, headers: r.headers,
+          body: r.body, ts: r.ts, source: 'stub', scenarioId: activeScenarioId, stepIndex: activeStep,
+        });
+      });
+    } catch (e: any) {
+      await browser.close().catch(() => {});
+      throw new InfraError(`M3 스텁 서버 기동 실패: ${e.message}`);
+    }
+  }
+  const stubOrigin = stub ? new URL(stub.url).origin : null;
+
   try {
     for (const scenario of scenarios) {
       const run: ScenarioRun = { id: scenario.id, spec: scenario, startedAt: Date.now(), endedAt: 0, steps: [], blocked: [] };
@@ -87,6 +111,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       const seenHookIds = new Set<string>();
       const capture = (req: CapturedRequest) => {
         if (requests.length >= spec.capture.max_events) return;
+        // M3: 스텁으로 간 요청은 스텁(wire)이 정본이다. 같은 요청을 M1 route와
+        // M2 hook도 보므로, 스텁 origin행 비-스텁 복사본은 버려 중복 계상을 막는다.
+        if (stubOrigin && req.source !== 'stub') {
+          try { if (new URL(req.url).origin === stubOrigin) return; } catch { /* */ }
+        }
         if (req.hookId) {
           if (seenHookIds.has(req.hookId)) return; // 언로드 비콘 즉시본+stash 회수본 중복
           seenHookIds.add(req.hookId);
@@ -124,7 +153,12 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         });
       };
 
-      // M1 intercept: provider 요청은 가로채 204로 응답(실 벤더 오염 방지), 나머지는 통과
+      activeCapture = capture;
+      activeScenarioId = scenario.id;
+      activeStep = -1;
+
+      // M1 intercept: provider 요청은 가로채 204로 응답(실 벤더 오염 방지), 나머지는 통과.
+      // 단 스텁 origin행은 통과시켜 M3가 받게 한다 (capture에서 중복 제거).
       await context.route('**/*', async (route) => {
         const r = route.request();
         const probe: CapturedRequest = {
@@ -132,7 +166,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           headers: r.headers(), body: r.postDataBuffer(), ts: Date.now(),
           source: 'route', scenarioId: scenario.id, stepIndex: currentStep,
         };
-        if (adapter.matches(probe)) {
+        let toStub = false;
+        if (stubOrigin) { try { toStub = new URL(probe.url).origin === stubOrigin; } catch { /* */ } }
+        if (toStub) {
+          await route.continue().catch(() => {});
+        } else if (adapter.matches(probe)) {
           capture(probe);
           await route.fulfill({ status: 204, body: '' }).catch(() => {});
         } else {
@@ -146,6 +184,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       // 그래서 언로드 시점 복사본은 localStorage에 동기 저장(stash)해 두고,
       // 다음 페이지 로드 시 init 스크립트가, 그래도 남으면 러너가 직접 회수한다.
       // 즉시본과 회수본이 둘 다 도착하면 hookId로 한 번만 센다.
+      // M3: 앱이 읽을 수 있게 스텁 주소를 페이지에 노출한다.
+      // 테스트 환경 SDK 설정이 이 값을 transport_url/serverUrl/api_host로 쓰면 된다.
+      if (stub) {
+        await page.addInitScript((url: string) => { (window as any).__EVENTPROOF_ENDPOINT__ = url; }, stub.url).catch(() => {});
+      }
       await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string }) => {
         const url = new URL(payload.url, spec.base_url).toString();
         capture({
@@ -256,6 +299,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
 
         for (let i = 0; i < scenario.steps.length; i++) {
           currentStep = i;
+          activeStep = i;
           const step = scenario.steps[i]!;
           const result: StepResult = { index: i, action: step.action, selector: step.selector, status: 'ok', startedAt: Date.now(), endedAt: 0 };
           try {
@@ -319,14 +363,16 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         run.infraError = e instanceof InfraError ? e.message : `실행 실패: ${e.message.split('\n')[0]}`;
       } finally {
         run.endedAt = Date.now();
+        activeCapture = null;
         await context.close().catch(() => {});
       }
       runs.push(run);
     }
   } finally {
+    await stub?.close().catch(() => {});
     await browser.close().catch(() => {});
   }
-  return { runs, events, decodeErrors, requests };
+  return { runs, events, decodeErrors, requests, stubUrl: stub?.url };
 }
 
 /** 클릭 전 가려짐 검사: 중심점 elementFromPoint + 9점 샘플로 가려진 비율 추정. force 클릭은 하지 않는다. */

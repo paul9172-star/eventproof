@@ -15,6 +15,15 @@ export function parseSpec(text: string): Spec {
   if (!raw.events || typeof raw.events !== 'object') throw new ConfigError('events(택소노미)가 필요합니다');
   if (!Array.isArray(raw.scenarios) || raw.scenarios.length === 0) throw new ConfigError('scenarios가 1개 이상 필요합니다');
   if (raw.provider === 'custom' && !raw.custom?.match) throw new ConfigError('provider: custom에는 custom.match가 필요합니다');
+  const captureMode = raw.capture?.mode ?? 'intercept';
+  if (!['intercept', 'hook', 'stub'].includes(captureMode)) throw new ConfigError(`capture.mode는 intercept|hook|stub 중 하나여야 합니다 (실제: ${captureMode})`);
+  if (raw.endpoint_override && raw.endpoint_override !== 'auto') {
+    let u: URL;
+    try { u = new URL(raw.endpoint_override); } catch { throw new ConfigError(`endpoint_override가 URL이 아닙니다: ${raw.endpoint_override}`); }
+    if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1'].includes(u.hostname)) {
+      throw new ConfigError(`endpoint_override는 http://127.0.0.1:<port> 형태의 로컬 주소여야 합니다 (실제: ${raw.endpoint_override})`);
+    }
+  }
 
   const scenarios: Scenario[] = raw.scenarios.map((s: any, i: number) => {
     if (!s.id) throw new ConfigError(`scenarios[${i}].id가 필요합니다`);
