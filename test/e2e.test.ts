@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
 import { chromium } from 'playwright-core';
-import { applyScreenshotInputMask, applyScreenshotMask, canonicalBodyKey, findChromium, runAll } from '../src/runner/runner';
+import { applyScreenshotInputMask, applyScreenshotMask, canonicalBodyKey, createCopyPairer, findChromium, runAll } from '../src/runner/runner';
 
 const PORT = 4187;
 let server: ChildProcess;
@@ -185,7 +185,7 @@ events:
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
 });
 
-// 늦은 복사본 짝짓기: pagehide keepalive fetch는 route(M1)가 즉시 보지만,
+// 늦은 복사본 짝짓기: beforeunload keepalive fetch는 route(M1)가 즉시 보지만,
 // hook(M2) 복사본은 binding 유실(재현 페이지가 언로드 중 호출을 버림)로 stash에만
 // 남아 느린 다음 페이지(2.2초 지연)에서 회수된다. 같은 발사가 2건(E300)으로
 // 세어지면 안 된다.
@@ -202,6 +202,23 @@ test('E2E: 늦게 회수된 hook 복사본이 route 복사본과 짝지어져 1�
   assert.equal(findings.some((f) => f.code === 'E300'), false, '가짜 E300이 뜨면 안 됨');
   assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
   assert.equal(exitCodeFor(spec, findings, runs), 0);
+});
+
+test('createCopyPairer: 늦게 회수된 hook 복사본도 보낸 시각으로 route와 짝짓고, 진짜 더블파이어는 2건', () => {
+  const late = createCopyPairer(1500);
+  assert.equal(late('route', 'k', 1_000), false);
+  // stash 회수본: 다음 페이지에서 5초 뒤 도착하지만 보낸 시각(t)은 route와 같다
+  assert.equal(late('hook', 'k', 1_010), true);
+
+  const twice = createCopyPairer(1500);
+  const kept = [['route', 0], ['hook', 2], ['route', 300], ['hook', 305]]
+    .filter(([src, ts]) => !twice(src as 'route' | 'hook', 'k', ts as number)).length;
+  assert.equal(kept, 2);
+
+  // 창 밖의 반대쪽 복사본은 다른 발사로 본다
+  const apart = createCopyPairer(1500);
+  assert.equal(apart('route', 'k', 0), false);
+  assert.equal(apart('hook', 'k', 5_000), false);
 });
 
 test('canonicalBodyKey: multipart↔urlencoded, JSON 키 순서, GA4 배치 줄 표기 차이를 흡수한다', () => {

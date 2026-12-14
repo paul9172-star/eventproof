@@ -57,6 +57,27 @@ export interface RunOutput {
 export { maskPreview } from '../core/mask';
 
 /**
+ * M1(route)·M2(hook) 복사본 짝짓기. 같은 요청의 반대쪽 복사본이 windowMs 안에 있으면
+ * 중복(true)으로 보고 버린다. ts는 도착 시각이 아니라 페이지가 보낸 시각이어야 한다 —
+ * 언로드 비콘의 stash 회수본은 다음 페이지에서 몇 초 뒤 도착하므로, 도착 시각으로
+ * 비교하면 짝을 못 찾아 한 번의 발사가 2건(가짜 E300)으로 세어진다.
+ * (진짜 더블파이어는 route+hook 쌍이 2세트 오므로 2건으로 남는다)
+ */
+export function createCopyPairer(windowMs = 1500) {
+  const pending = new Map<string, number[]>();
+  return (source: 'route' | 'hook', key: string, ts: number): boolean => {
+    const opposite = pending.get(`${source === 'hook' ? 'route' : 'hook'}|${key}`);
+    const i = opposite ? opposite.findIndex((t) => Math.abs(ts - t) <= windowMs) : -1;
+    if (i >= 0) { opposite!.splice(i, 1); return true; }
+    const mine = `${source}|${key}`;
+    const list = pending.get(mine) ?? [];
+    list.push(ts);
+    pending.set(mine, list);
+    return false;
+  };
+}
+
+/**
  * M1(route)과 M2(hook) 복사본 짝짓기용 본문 정규화.
  * 같은 요청이라도 표기가 다를 수 있다: FormData는 route에서 multipart(boundary 포함),
  * hook에서는 urlencoded로 보이고, JSON은 키 순서·공백이 다를 수 있다.
@@ -196,8 +217,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       let currentStep = -1;
 
       // M1(route)과 M2(hook)는 같은 요청을 각각 본다. 반대쪽 소스의 동일 요청과 짝지어 한 번만 센다.
-      // (진짜 더블파이어는 hook+route 쌍이 2세트 오므로 2건으로 남는다)
-      const unmatched = new Map<string, number>();
+      const isPairedCopy = createCopyPairer();
       const seenHookIds = new Set<string>();
       const capture = (req: CapturedRequest) => {
         if (requests.length >= spec.capture.max_events) return;
@@ -212,11 +232,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         }
         if (adapter.matches(req)) {
           const key = `${req.method.toUpperCase()}|${req.url}|${canonicalBodyKey(req.body)}`;
-          const opposite = `${req.source === 'hook' ? 'route' : 'hook'}|${key}`;
-          if ((unmatched.get(opposite) ?? 0) > 0) { unmatched.set(opposite, unmatched.get(opposite)! - 1); return; }
-          const mine = `${req.source}|${key}`;
-          unmatched.set(mine, (unmatched.get(mine) ?? 0) + 1);
-          setTimeout(() => unmatched.set(mine, Math.max(0, (unmatched.get(mine) ?? 1) - 1)), 1500).unref?.();
+          if ((req.source === 'route' || req.source === 'hook') && isPairedCopy(req.source, key, req.ts)) return;
         }
         requests.push(req);
         if (!adapter.matches(req)) return;
@@ -287,11 +303,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       if (stub) {
         await page.addInitScript((url: string) => { (window as any).__EVENTPROOF_ENDPOINT__ = url; }, stub.url).catch(() => {});
       }
-      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string }) => {
+      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string; t?: number }) => {
         const url = new URL(payload.url, spec.base_url).toString();
         capture({
           id: `req_${++reqSeq}`, url, method: payload.method, headers: {},
-          body: payload.body ? Buffer.from(payload.body) : null, ts: Date.now(),
+          body: payload.body ? Buffer.from(payload.body) : null, ts: payload.t ?? Date.now(),
           source: 'hook', hookId: payload.id, scenarioId: scenario.id, stepIndex: currentStep,
         });
       }).catch(() => {});
@@ -304,31 +320,33 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         const markUnloading = () => { unloading = true; };
         window.addEventListener('pagehide', markUnloading);
         window.addEventListener('beforeunload', markUnloading);
-        const send = (url: string, method: string, body: string, id: string) => {
-          try { (window as any).__eventproofCapture({ url, method, body, id }); } catch { /* */ }
+        // t: 페이지가 보낸 시각. 회수본이 늦게 도착해도 route 복사본과 짝지을 수 있게 한다
+        const send = (url: string, method: string, body: string, id: string, t: number) => {
+          try { (window as any).__eventproofCapture({ url, method, body, id, t }); } catch { /* */ }
         };
-        const stash = (url: string, method: string, body: string, id: string) => {
+        const stash = (url: string, method: string, body: string, id: string, t: number) => {
           try {
             const arr = JSON.parse(localStorage.getItem(STASH_KEY) || '[]');
-            arr.push({ url, method, body, id });
+            arr.push({ url, method, body, id, t });
             localStorage.setItem(STASH_KEY, JSON.stringify(arr.slice(-50)));
           } catch { /* 저장 불가 origin이면 즉시본에만 의존 */ }
         };
         const copy = (url: string, method: string, body: string) => {
-          const id = `hk_${Date.now()}_${++seq}_${Math.random().toString(36).slice(2, 8)}`;
-          if (unloading) stash(url, method, body, id); // 언로드 중 binding은 유실될 수 있다
-          send(url, method, body, id);
+          const t = Date.now();
+          const id = `hk_${t}_${++seq}_${Math.random().toString(36).slice(2, 8)}`;
+          if (unloading) stash(url, method, body, id, t); // 언로드 중 binding은 유실될 수 있다
+          send(url, method, body, id, t);
         };
         // 이전 페이지가 stash한 언로드 비콘 회수 (binding 준비될 때까지 재시도)
         try {
           const raw = localStorage.getItem(STASH_KEY);
           if (raw) {
             localStorage.removeItem(STASH_KEY);
-            const items = JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
+            const items = JSON.parse(raw) as { url: string; method: string; body: string; id: string; t?: number }[];
             let tries = 0;
             const flush = () => {
               if (typeof (window as any).__eventproofCapture === 'function') {
-                for (const it of items) send(it.url, it.method, it.body, it.id);
+                for (const it of items) send(it.url, it.method, it.body, it.id, it.t ?? Date.now());
               } else if (++tries < 40) setTimeout(flush, 50);
             };
             flush();
@@ -482,13 +500,13 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
             const raw = localStorage.getItem('__eventproof_beacon_stash');
             if (!raw) return [];
             localStorage.removeItem('__eventproof_beacon_stash');
-            return JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
+            return JSON.parse(raw) as { url: string; method: string; body: string; id: string; t?: number }[];
           } catch { return []; }
         }).catch(() => []);
         for (const it of items) {
           capture({
             id: `req_${++reqSeq}`, url: new URL(it.url, spec.base_url).toString(), method: it.method, headers: {},
-            body: it.body ? Buffer.from(it.body) : null, ts: Date.now(),
+            body: it.body ? Buffer.from(it.body) : null, ts: it.t ?? Date.now(),
             source: 'hook', hookId: it.id, scenarioId: scenario.id, stepIndex: currentStep,
           });
         }
