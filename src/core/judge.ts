@@ -11,6 +11,29 @@ const DEFAULT_SEVERITY: Record<FindingCode, Severity> = {
   I900: 'info', I910: 'info',
 };
 
+/**
+ * GA4가 items[]를 이커머스 파라미터로 취급하는 권장 이벤트.
+ * 이 목록 밖의 이벤트에 items를 넘기면 gtag가 패킷에서 버릴 수 있다.
+ */
+export const GA4_ECOMMERCE_EVENTS = new Set([
+  'view_item_list',
+  'select_item',
+  'view_item',
+  'add_to_wishlist',
+  'add_to_cart',
+  'remove_from_cart',
+  'view_cart',
+  'begin_checkout',
+  'add_shipping_info',
+  'add_payment_info',
+  'purchase',
+  'refund',
+  'view_promotion',
+  'select_promotion',
+]);
+
+const GTAG_ITEMS_DROPPED_HINT = 'gtag가 비이커머스 이벤트의 items를 버렸을 가능성(view_cart 등 이커머스 이벤트명 확인)';
+
 let seq = 0;
 function mk(code: FindingCode, partial: Partial<Finding> & { message: string }): Finding {
   return {
@@ -171,13 +194,20 @@ export function checkSchema(spec: Spec, scenarioId: string, name: string, evSpec
   const check = (prop: string, rule: Rule, required: boolean) => {
     const present = prop in hit.properties && hit.properties[prop] !== undefined && hit.properties[prop] !== null;
     if (!present) {
-      if (required) out.push(mk('E200', {
-        scenarioId, event: name, severity: sev,
-        message: `필수 파라미터 '${prop}'이(가) 패킷에 없습니다`,
-        expected: describeRule(rule), actual: { present: false },
-        hint: '같은 payload의 다른 값이 정상이면 객체 스프레드에서 빠졌을 가능성이 큽니다. 비동기 값이 아직 undefined인 시점에 발사됐는지도 확인하세요.',
-        evidence: evidenceOf(hit),
-      }));
+      if (required) {
+        const gtagItemsDropped = prop === 'items'
+          && hit.provider === 'ga4'
+          && !GA4_ECOMMERCE_EVENTS.has(name);
+        out.push(mk('E200', {
+          scenarioId, event: name, severity: sev,
+          message: `필수 파라미터 '${prop}'이(가) 패킷에 없습니다${gtagItemsDropped ? ` — ${GTAG_ITEMS_DROPPED_HINT}` : ''}`,
+          expected: describeRule(rule), actual: { present: false },
+          hint: gtagItemsDropped
+            ? `${GTAG_ITEMS_DROPPED_HINT}. 호출부에 items를 넘겼다면 이벤트명을 GA4 이커머스 권장 이벤트로 바꾸거나, 택소노미에서 items 필수 조건을 조정하세요.`
+            : '같은 payload의 다른 값이 정상이면 객체 스프레드에서 빠졌을 가능성이 큽니다. 비동기 값이 아직 undefined인 시점에 발사됐는지도 확인하세요.',
+          evidence: evidenceOf(hit),
+        }));
+      }
       return;
     }
     const v = hit.properties[prop];

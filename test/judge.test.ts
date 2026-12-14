@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { exitCodeFor, judge } from '../src/core/judge';
+import { checkSchema, exitCodeFor, GA4_ECOMMERCE_EVENTS, judge } from '../src/core/judge';
 import { parseSpec } from '../src/core/spec';
 import { NormalizedEvent, ScenarioRun, Spec } from '../src/core/types';
 
@@ -73,6 +73,54 @@ test('E200 필수 키 누락 / E201 ep. 문자열 금액 / E203 enum / E204 rege
   assert.ok(codes(judge(spec, [run()], [neg], [])).includes('E205'));
   const empty = ev('purchase', { transaction_id: '', value: 1, currency: 'KRW', items: [{}] });
   assert.ok(codes(judge(spec, [run()], [empty], [])).includes('E202'));
+});
+
+test('gtag items 버림 힌트: GA4 비이커머스 이벤트의 필수 items 누락에만 붙는다', () => {
+  const requiredItems = { required: { items: { type: 'array' as const, min_items: 1 } } };
+  const hint = /gtag가 비이커머스 이벤트의 items를 버렸을 가능성\(view_cart 등 이커머스 이벤트명 확인\)/;
+
+  const dropped = checkSchema(spec, 'checkout', 'cart_view', requiredItems, ev('cart_view'));
+  assert.deepEqual(dropped.map((f) => f.code), ['E200']);
+  assert.match(dropped[0]!.message, hint);
+  assert.match(dropped[0]!.hint!, hint);
+
+  // 이커머스 이벤트의 items 누락은 호출부 문제로 보고 일반 힌트만 준다.
+  for (const name of ['purchase', 'view_cart']) {
+    const findings = checkSchema(spec, 'checkout', name, requiredItems, ev(name));
+    assert.deepEqual(findings.map((f) => f.code), ['E200']);
+    assert.doesNotMatch(findings[0]!.message, hint);
+    assert.doesNotMatch(findings[0]!.hint!, hint);
+  }
+
+  // 같은 이벤트명이라도 GA4 패킷이 아니면 gtag 동작으로 추정하지 않는다.
+  const amplitude = checkSchema(
+    spec, 'checkout', 'cart_view', requiredItems,
+    ev('cart_view', {}, { provider: 'amplitude' }),
+  );
+  assert.doesNotMatch(amplitude[0]!.message, hint);
+  assert.doesNotMatch(amplitude[0]!.hint!, hint);
+
+  // 선택 파라미터이거나 items가 실제로 도착한 경우에는 힌트를 붙이지 않는다.
+  assert.deepEqual(
+    checkSchema(spec, 'checkout', 'cart_view', { optional: requiredItems.required }, ev('cart_view')),
+    [],
+  );
+  const emptyItems = checkSchema(spec, 'checkout', 'cart_view', requiredItems, ev('cart_view', { items: [] }));
+  assert.deepEqual(emptyItems.map((f) => f.code), ['E205']);
+  assert.doesNotMatch(emptyItems[0]!.message, hint);
+
+  // items가 아닌 필수 파라미터 누락에도 붙이지 않는다.
+  const otherProp = checkSchema(
+    spec, 'checkout', 'cart_view',
+    { required: { cart_id: { type: 'string' as const } } },
+    ev('cart_view'),
+  );
+  assert.doesNotMatch(otherProp[0]!.message, hint);
+  assert.doesNotMatch(otherProp[0]!.hint!, hint);
+
+  assert.ok(GA4_ECOMMERCE_EVENTS.has('view_cart'));
+  assert.ok(GA4_ECOMMERCE_EVENTS.has('purchase'));
+  assert.equal(GA4_ECOMMERCE_EVENTS.has('cart_view'), false);
 });
 
 test('JSON 숫자 문자열은 lenient면 I910, ep. 문자열은 무조건 E201', () => {
