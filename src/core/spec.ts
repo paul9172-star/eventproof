@@ -40,14 +40,26 @@ export function parseSpec(text: string): Spec {
     for (const e of expect) {
       if (!(e.name in raw.events)) throw new ConfigError(`시나리오 '${s.id}'의 expect_events '${e.name}'이 택소노미(events)에 없습니다. 오타를 확인하세요`);
     }
+    if (s.smart_wait_ms !== undefined && (typeof s.smart_wait_ms !== 'number' || !Number.isFinite(s.smart_wait_ms) || s.smart_wait_ms < 0)) {
+      throw new ConfigError(`시나리오 '${s.id}'의 smart_wait_ms는 0 이상의 숫자여야 합니다 (실제: ${s.smart_wait_ms})`);
+    }
     return {
       id: s.id, path: s.path ?? '/', steps, expect_events: expect,
       forbid_events: s.forbid_events ?? [], skip: s.skip ?? false, tags: s.tags ?? [],
+      smart_wait_ms: s.smart_wait_ms,
     };
   });
   const ids = scenarios.map((s) => s.id);
   if (new Set(ids).size !== ids.length) throw new ConfigError('시나리오 id가 중복됐습니다');
 
+  const flushTimeout = raw.capture?.flush_timeout_ms ?? 8000;
+  if (typeof flushTimeout !== 'number' || !Number.isFinite(flushTimeout) || flushTimeout < 0) {
+    throw new ConfigError(`capture.flush_timeout_ms는 0 이상의 숫자여야 합니다 (실제: ${flushTimeout})`);
+  }
+  const settleMs = raw.capture?.settle_ms;
+  if (settleMs !== undefined && (typeof settleMs !== 'number' || !Number.isFinite(settleMs) || settleMs < 0)) {
+    throw new ConfigError(`capture.settle_ms는 0 이상의 숫자여야 합니다 (실제: ${settleMs})`);
+  }
   const vp = raw.viewport ?? {};
   return {
     version: 1,
@@ -61,7 +73,8 @@ export function parseSpec(text: string): Spec {
     storage_state: raw.storage_state ?? undefined,
     capture: {
       mode: raw.capture?.mode ?? 'intercept',
-      flush_timeout_ms: raw.capture?.flush_timeout_ms ?? 3000,
+      flush_timeout_ms: flushTimeout,
+      settle_ms: settleMs,
       ignore: raw.capture?.ignore ?? ['**/googletagmanager.com/**'],
       dedupe_identical: raw.capture?.dedupe_identical ?? false,
       max_events: raw.capture?.max_events ?? 500,

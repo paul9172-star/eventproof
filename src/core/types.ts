@@ -89,6 +89,8 @@ export interface Scenario {
   steps: Step[];
   expect_events: ExpectEvent[];
   forbid_events: string[];
+  /** 스마트 웨이트 상한(ms). 미지정 시 capture.flush_timeout_ms. 0이면 대기 없음 */
+  smart_wait_ms?: number;
   skip?: boolean;
   tags?: string[];
 }
@@ -115,7 +117,7 @@ export interface Spec {
   endpoint_override?: string | null;
   /** Playwright storage_state 파일 경로 (loadSpec에서 설정 파일 기준 절대경로로 해석). 자격증명이므로 내용을 로그·리포트에 남기지 않는다 */
   storage_state?: string;
-  capture: { mode: 'intercept' | 'hook' | 'stub'; flush_timeout_ms: number; ignore: string[]; dedupe_identical: boolean; max_events: number };
+  capture: { mode: 'intercept' | 'hook' | 'stub'; flush_timeout_ms: number; settle_ms?: number; ignore: string[]; dedupe_identical: boolean; max_events: number };
   policy: { fail_on: 'error' | 'warning' | 'never'; undocumented: 'off' | 'warn' | 'error'; coverage: { min: number }; numeric_lenient: boolean; retry_infra: number };
   property_aliases: Record<string, string[]>;
   custom?: CustomConfig;

@@ -354,14 +354,29 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           await page.waitForTimeout(150);
         }
         await harvestStash(); // 언로드 비콘 stash 회수 (init 스크립트 회수 경합 대비)
-        // flush: 배치·비콘 도착 대기 (성공은 빠르게 — 기대 이벤트가 다 왔으면 짧게)
-        const expectedNames = scenario.expect_events.map((e) => e.name);
-        const deadline = Date.now() + Math.min(spec.capture.flush_timeout_ms, 3000);
-        while (Date.now() < deadline) {
-          const got = new Set(events.filter((e) => e.scenarioId === scenario.id).map((e) => e.name));
-          if (expectedNames.every((n) => got.has(n)) && run.blocked.length === 0) break;
-          await page.waitForTimeout(100);
-          await harvestStash();
+        // 스마트 웨이트: SDK 배치 지연(gtag 후속 이벤트 등)으로 늦게 오는 기대 이벤트를
+        // 수동 wait_ms 스텝 없이 기다린다. 상한은
+        // scenario.smart_wait_ms ?? capture.flush_timeout_ms(기본 8000ms)이고,
+        // 상한에 닿으면 기존 판정 그대로 진행한다. blocked/infra면 기다려도 오지 않으므로 생략.
+        // 기대 이벤트가 다 와도 바로 끝내지 않는다: 중복(E300)·옛 이름(W400) 같은
+        // 후속 배치 이벤트가 수 초 뒤에 올 수 있어, 스텝 종료 후 settle 구간
+        // (capture.settle_ms, 기본은 provider 배치 주기 기준)까지는 관찰한다.
+        const smartWaitMs = scenario.smart_wait_ms ?? spec.capture.flush_timeout_ms;
+        if (smartWaitMs > 0 && scenario.expect_events.length > 0 && run.blocked.length === 0 && !run.infraError) {
+          const stepsEndedAt = Date.now();
+          const deadline = stepsEndedAt + smartWaitMs;
+          const settleMs = spec.capture.settle_ms
+            ?? (spec.provider === 'ga4' || spec.provider === 'mixpanel' ? 6500 : spec.provider === 'amplitude' ? 2000 : 400);
+          const QUIET_MS = 400;
+          while (Date.now() < deadline) {
+            const mine = events.filter((e) => e.scenarioId === scenario.id);
+            const satisfied = scenario.expect_events.every((exp) =>
+              mine.filter((e) => e.name === exp.name).length >= (spec.events[exp.name]?.min_fires ?? 1));
+            const lastEventAt = mine.reduce((m, e) => Math.max(m, e.ts), 0);
+            if (satisfied && Date.now() - stepsEndedAt >= settleMs && Date.now() - lastEventAt >= QUIET_MS) break;
+            await page.waitForTimeout(Math.min(100, Math.max(0, deadline - Date.now())));
+            await harvestStash();
+          }
         }
         await page.waitForTimeout(200);
         await harvestStash();

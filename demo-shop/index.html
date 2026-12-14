@@ -72,6 +72,11 @@ if (path === '/cart') {
       navigator.sendBeacon('/g/collect?' + q.toString(), body);
     }
   });
+} else if (path === '/delayed-event') {
+  // 스마트 웨이트 검증용: SDK 배치 지연처럼 이벤트가 늦게 발사된다 (?delay=ms, 기본 2500)
+  app.innerHTML = '<h1>지연 이벤트</h1><p data-testid="delayed-armed">이벤트가 늦게 발사됩니다</p>';
+  const delay = Number(new URLSearchParams(location.search).get('delay')) || 2500;
+  setTimeout(() => track('delayed_view', { delay_ms: delay }), delay);
 } else {
   app.innerHTML = '<h1>demo-shop</h1><p>상품 목록</p><a href="/cart">장바구니</a> · <a href="/checkout">결제</a>';
   track('product_list_view', { item_count: 3 });

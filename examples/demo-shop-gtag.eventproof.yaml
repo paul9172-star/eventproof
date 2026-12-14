@@ -25,7 +25,6 @@ scenarios:
     steps:
       - { action: click, selector: "[data-testid=pay-button]" }
       - { action: wait_for, selector: "[data-testid=done]" }
-      - { action: wait_ms, ms: 6000 }  # gtag 배치 전송 대기
     expect_events:
       - { name: purchase, within_ms: 3000 }
 
@@ -33,7 +32,6 @@ scenarios:
     path: "/gtag-cart?bugs=3"
     steps:
       - { action: wait_for, selector: "[data-testid=cart-list]" }
-      - { action: wait_ms, ms: 6000 }  # gtag 배치 전송 대기
     expect_events: [view_cart]
 
 events:

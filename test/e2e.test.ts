@@ -186,3 +186,33 @@ test('storage_state 파일 없음/형식 오류는 설정 오류, 내용 비노�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('E2E: 스마트 웨이트 — 수동 wait 없이 지연 이벤트를 기다리고, 상한을 넘으면 기존 판정(E100)', { timeout: 60000 }, async () => {
+  const mk = (extra: string) => parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+${extra}
+scenarios:
+  - id: delayed
+    path: "/delayed-event?delay=2500"
+    steps: [{ action: wait_for, selector: "[data-testid=delayed-armed]" }]
+    expect_events: [delayed_view]
+events:
+  delayed_view:
+    max_fires: 1
+    required: { delay_ms: { type: number, min: 0 } }
+`);
+  // 기본 스마트 웨이트(8s): wait_ms 스텝 없이 2.5초 지연 이벤트를 잡는다
+  const spec = mk('');
+  const out = await runAll(spec);
+  const findings = judge(spec, out.runs, out.events, out.decodeErrors).findings;
+  assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+  assert.ok(out.events.some((e) => e.name === 'delayed_view'), '지연 이벤트 캡처');
+  // 상한을 짧게 잡으면 타임아웃 후 기존 판정 그대로 E100
+  const spec2 = mk('capture: { flush_timeout_ms: 300 }');
+  const out2 = await runAll(spec2);
+  const findings2 = judge(spec2, out2.runs, out2.events, out2.decodeErrors).findings;
+  assert.deepEqual(findings2.map((f) => f.code), ['E100'], JSON.stringify(findings2, null, 2));
+});

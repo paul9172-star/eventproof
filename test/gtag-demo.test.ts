@@ -61,11 +61,10 @@ scenarios:
     steps:
       - { action: click, selector: "[data-testid=pay-button]" }
       - { action: wait_for, selector: "[data-testid=done]" }
-      - { action: wait_ms, ms: 2000 }
     expect_events: [purchase]
   - id: gtag-cart-clean
     path: "/gtag-cart"
-    steps: [{ action: wait_for, selector: "[data-testid=cart-list]" }, { action: wait_ms, ms: 2000 }]
+    steps: [{ action: wait_for, selector: "[data-testid=cart-list]" }]
     expect_events: [view_cart]
 events:
   purchase:
