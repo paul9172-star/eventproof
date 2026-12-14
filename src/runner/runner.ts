@@ -84,8 +84,13 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       // M1(route)과 M2(hook)는 같은 요청을 각각 본다. 반대쪽 소스의 동일 요청과 짝지어 한 번만 센다.
       // (진짜 더블파이어는 hook+route 쌍이 2세트 오므로 2건으로 남는다)
       const unmatched = new Map<string, number>();
+      const seenHookIds = new Set<string>();
       const capture = (req: CapturedRequest) => {
         if (requests.length >= spec.capture.max_events) return;
+        if (req.hookId) {
+          if (seenHookIds.has(req.hookId)) return; // 언로드 비콘 즉시본+stash 회수본 중복
+          seenHookIds.add(req.hookId);
+        }
         if (adapter.matches(req)) {
           const key = `${req.url}|${req.body?.toString('utf8') ?? ''}`;
           const opposite = `${req.source === 'hook' ? 'route' : 'hook'}|${key}`;
@@ -135,26 +140,79 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         }
       });
 
-      // M2 hook: sendBeacon/fetch 복사본을 Node로 전송 (unload 시점 비콘 대비).
-      // M1과 중복되면 같은 URL+본문+1초 내 요청은 한 번만 센다.
-      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string }) => {
+      // M2 hook: sendBeacon/fetch 복사본을 Node로 전송.
+      // 실측(2026-12-14): pagehide sendBeacon은 M1 route 인터셉트와 page.on('request')를
+      // 모두 우회해 서버로 직행하고(route bypass), 언로드 중 binding 호출도 유실된다.
+      // 그래서 언로드 시점 복사본은 localStorage에 동기 저장(stash)해 두고,
+      // 다음 페이지 로드 시 init 스크립트가, 그래도 남으면 러너가 직접 회수한다.
+      // 즉시본과 회수본이 둘 다 도착하면 hookId로 한 번만 센다.
+      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string }) => {
         const url = new URL(payload.url, spec.base_url).toString();
         capture({
           id: `req_${++reqSeq}`, url, method: payload.method, headers: {},
           body: payload.body ? Buffer.from(payload.body) : null, ts: Date.now(),
-          source: 'hook', scenarioId: scenario.id, stepIndex: currentStep,
+          source: 'hook', hookId: payload.id, scenarioId: scenario.id, stepIndex: currentStep,
         });
       }).catch(() => {});
       await page.addInitScript(() => {
-        const send = (url: string, method: string, body: string) => {
-          try { (window as any).__eventproofCapture({ url, method, body }); } catch { /* */ }
+        const STASH_KEY = '__eventproof_beacon_stash';
+        let seq = 0;
+        let unloading = false;
+        // init 스크립트가 페이지 스크립트보다 먼저 리스너를 등록하므로,
+        // 페이지의 pagehide 핸들러가 비콘을 쏘기 전에 플래그가 선다.
+        const markUnloading = () => { unloading = true; };
+        window.addEventListener('pagehide', markUnloading);
+        window.addEventListener('beforeunload', markUnloading);
+        const send = (url: string, method: string, body: string, id: string) => {
+          try { (window as any).__eventproofCapture({ url, method, body, id }); } catch { /* */ }
         };
+        const stash = (url: string, method: string, body: string, id: string) => {
+          try {
+            const arr = JSON.parse(localStorage.getItem(STASH_KEY) || '[]');
+            arr.push({ url, method, body, id });
+            localStorage.setItem(STASH_KEY, JSON.stringify(arr.slice(-50)));
+          } catch { /* 저장 불가 origin이면 즉시본에만 의존 */ }
+        };
+        const copy = (url: string, method: string, body: string) => {
+          const id = `hk_${Date.now()}_${++seq}_${Math.random().toString(36).slice(2, 8)}`;
+          if (unloading) stash(url, method, body, id); // 언로드 중 binding은 유실될 수 있다
+          send(url, method, body, id);
+        };
+        // 이전 페이지가 stash한 언로드 비콘 회수 (binding 준비될 때까지 재시도)
+        try {
+          const raw = localStorage.getItem(STASH_KEY);
+          if (raw) {
+            localStorage.removeItem(STASH_KEY);
+            const items = JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
+            let tries = 0;
+            const flush = () => {
+              if (typeof (window as any).__eventproofCapture === 'function') {
+                for (const it of items) send(it.url, it.method, it.body, it.id);
+              } else if (++tries < 40) setTimeout(flush, 50);
+            };
+            flush();
+          }
+        } catch { /* */ }
+        // gtag는 비콘 본문을 Blob으로 쏜다. Blob.text()는 비동기라 언로드 중 유실되므로,
+        // Blob 생성 시점의 문자열 파트를 WeakMap에 기록해 동기 조회한다.
+        const blobText = new WeakMap<object, string>();
+        const OrigBlob = window.Blob;
+        const PatchedBlob = function (parts?: BlobPart[], options?: BlobPropertyBag) {
+          const b = new OrigBlob(parts, options);
+          try { blobText.set(b, (parts ?? []).map((p) => (typeof p === 'string' ? p : '')).join('')); } catch { /* */ }
+          return b;
+        } as unknown as typeof Blob;
+        PatchedBlob.prototype = OrigBlob.prototype;
+        window.Blob = PatchedBlob;
         const origBeacon = navigator.sendBeacon?.bind(navigator);
         if (origBeacon) {
           navigator.sendBeacon = (url: string, data?: BodyInit | null) => {
             const body = typeof data === 'string' ? data : data instanceof URLSearchParams ? data.toString() : '';
-            if (data instanceof Blob) data.text().then((t) => send(String(url), 'POST', t)).catch(() => {});
-            else send(String(url), 'POST', body);
+            if (data instanceof OrigBlob) {
+              const known = blobText.get(data);
+              if (known !== undefined) copy(String(url), 'POST', known);
+              else data.text().then((t) => copy(String(url), 'POST', t)).catch(() => {});
+            } else copy(String(url), 'POST', body);
             return origBeacon(url, data);
           };
         }
@@ -163,11 +221,30 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           try {
             const url = typeof input === 'string' ? input : input.url;
             const body = typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : '';
-            if (body || String(url).includes('collect') || String(url).includes('track')) send(String(url), init?.method ?? 'GET', body);
+            if (body || String(url).includes('collect') || String(url).includes('track')) copy(String(url), init?.method ?? 'GET', body);
           } catch { /* */ }
           return origFetch(input, init);
         };
       }).catch(() => {});
+
+      // init 스크립트 회수가 경합으로 놓친 stash를 러너가 직접 수확한다 (같은 origin 페이지에서만 가능)
+      const harvestStash = async () => {
+        const items = await page.evaluate(() => {
+          try {
+            const raw = localStorage.getItem('__eventproof_beacon_stash');
+            if (!raw) return [];
+            localStorage.removeItem('__eventproof_beacon_stash');
+            return JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
+          } catch { return []; }
+        }).catch(() => []);
+        for (const it of items) {
+          capture({
+            id: `req_${++reqSeq}`, url: new URL(it.url, spec.base_url).toString(), method: it.method, headers: {},
+            body: it.body ? Buffer.from(it.body) : null, ts: Date.now(),
+            source: 'hook', hookId: it.id, scenarioId: scenario.id, stepIndex: currentStep,
+          });
+        }
+      };
 
       try {
         const url = spec.base_url + scenario.path;
@@ -226,6 +303,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           run.steps.push(result);
           await page.waitForTimeout(150);
         }
+        await harvestStash(); // 언로드 비콘 stash 회수 (init 스크립트 회수 경합 대비)
         // flush: 배치·비콘 도착 대기 (성공은 빠르게 — 기대 이벤트가 다 왔으면 짧게)
         const expectedNames = scenario.expect_events.map((e) => e.name);
         const deadline = Date.now() + Math.min(spec.capture.flush_timeout_ms, 3000);
@@ -233,8 +311,10 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           const got = new Set(events.filter((e) => e.scenarioId === scenario.id).map((e) => e.name));
           if (expectedNames.every((n) => got.has(n)) && run.blocked.length === 0) break;
           await page.waitForTimeout(100);
+          await harvestStash();
         }
         await page.waitForTimeout(200);
+        await harvestStash();
       } catch (e: any) {
         run.infraError = e instanceof InfraError ? e.message : `실행 실패: ${e.message.split('\n')[0]}`;
       } finally {

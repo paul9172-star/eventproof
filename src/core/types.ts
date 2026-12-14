@@ -16,6 +16,8 @@ export interface CapturedRequest {
   body: Buffer | null;
   ts: number;
   source: 'route' | 'hook' | 'stub';
+  /** M2 후킹 복사본의 고유 ID. 언로드 비콘은 즉시 전송본과 stash 회수본이 둘 다 올 수 있어 이걸로 중복 제거한다 */
+  hookId?: string;
   scenarioId: string;
   stepIndex: number;
 }

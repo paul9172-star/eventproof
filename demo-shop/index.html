@@ -50,6 +50,19 @@ if (path === '/cart') {
     if (bugs.has('5')) track('purchase_done', { value: total }); // B5 옛 이벤트 잔존
     document.querySelector('[data-testid=done]').hidden = false;
   });
+} else if (path === '/unload-beacon') {
+  // 언로드 비콘 실측용: 페이지를 떠나는 pagehide 시점에 sendBeacon으로 GA4 패킷 발사
+  app.innerHTML = '<h1>언로드 비콘</h1><p data-testid="beacon-armed">이 페이지를 떠나면 pagehide에서 session_end 비콘이 나갑니다</p><a href="/">홈으로</a>';
+  window.addEventListener('pagehide', () => {
+    const q = new URLSearchParams({ v: '2', tid: 'G-DEMO12345', cid: '123.456', en: 'session_end' });
+    const body = new URLSearchParams({ 'epn.engagement_time_msec': '4200', 'ep.exit_page': '/unload-beacon' });
+    // ?blob=1 이면 실제 gtag처럼 Blob 본문으로 발사
+    if (new URLSearchParams(location.search).has('blob')) {
+      navigator.sendBeacon('/g/collect?' + q.toString(), new Blob([body.toString()], { type: 'text/plain;charset=UTF-8' }));
+    } else {
+      navigator.sendBeacon('/g/collect?' + q.toString(), body);
+    }
+  });
 } else {
   app.innerHTML = '<h1>demo-shop</h1><p>상품 목록</p><a href="/cart">장바구니</a> · <a href="/checkout">결제</a>';
   track('product_list_view', { item_count: 3 });

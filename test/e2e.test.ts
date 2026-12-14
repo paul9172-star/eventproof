@@ -69,3 +69,48 @@ events:
   assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
   assert.equal(exitCodeFor(spec, findings, runs), 0);
 });
+
+// 실측(2026-12-14): pagehide sendBeacon은 M1 route 인터셉트와 page.on('request')를 모두
+// 우회해 서버로 직행하고(route bypass), 언로드 중 M2 binding 호출도 유실된다.
+// 러너는 언로드 복사본을 localStorage stash에 동기 저장해 다음 페이지에서 회수한다.
+test('E2E: pagehide 언로드 비콘(URLSearchParams·Blob)을 stash 회수로 잡는다', { timeout: 60000 }, async () => {
+  const spec = parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+policy: { undocumented: off }
+scenarios:
+  - id: unload-beacon-params
+    path: "/unload-beacon"
+    steps:
+      - { action: wait_for, selector: "[data-testid=beacon-armed]" }
+      - { action: goto, path: "/" }
+    expect_events: [session_end]
+  - id: unload-beacon-blob
+    path: "/unload-beacon?blob=1"
+    steps:
+      - { action: wait_for, selector: "[data-testid=beacon-armed]" }
+      - { action: goto, path: "/" }
+    expect_events: [session_end]
+events:
+  session_end:
+    max_fires: 1
+    required:
+      engagement_time_msec: { type: number, min: 0 }
+      exit_page: { type: string, non_empty: true }
+`);
+  const { runs, events, decodeErrors, requests } = await runAll(spec);
+  const { findings } = judge(spec, runs, events, decodeErrors);
+  for (const id of ['unload-beacon-params', 'unload-beacon-blob']) {
+    const got = events.filter((e) => e.scenarioId === id && e.name === 'session_end');
+    assert.equal(got.length, 1, `${id}: session_end 정확히 1건 (즉시본+회수본 중복 없음)`);
+    assert.equal(got[0]!.properties.engagement_time_msec, 4200);
+    assert.equal(got[0]!.properties.exit_page, '/unload-beacon');
+    // route bypass라 M1으로는 안 잡히고 M2 hook(stash 회수)으로만 잡힌다
+    const reqs = requests.filter((r) => r.scenarioId === id && r.url.includes('en=session_end'));
+    assert.deepEqual(reqs.map((r) => r.source), ['hook'], `${id}: hook 소스 1건`);
+  }
+  assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+  assert.equal(exitCodeFor(spec, findings, runs), 0);
+});

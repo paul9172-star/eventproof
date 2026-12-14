@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 41개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 42개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -153,7 +153,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **외부 실전 측정 (2026-12-14)**: 공개 사이트 70곳을 방문해(정상 방문 52곳, 벤더 전송은 인터셉트로 차단) 실제 GA4 패킷을 캡처했습니다. 이벤트 포함 GA4 `/g/collect` 패킷 16건 전부 디코딩 성공(100%, 이벤트 17건), 이 과정에서 `stats.g.doubleclick.net` 경유 collect 미매칭을 발견해 수정했습니다. Amplitude/Mixpanel 실전 패킷은 관찰되지 않았고, 택소노미가 없어 결함 판정이 아닌 디코딩·관찰 수준입니다. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
-- **언로드 비콘**: M2 후킹으로 복사본을 잡지만, Chromium의 pagehide `sendBeacon` route bypass를 실측으로 재현·검증하지는 않았습니다. M3 스텁 서버 모드는 미구현입니다(로컬 `/g/collect` 매칭으로 데모는 동작).
+- **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드는 미구현입니다(로컬 `/g/collect` 매칭으로 데모는 동작).
 - 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
 - 로그인(`storage_state`), PII 마스킹은 패킷 미리보기의 기본 키 마스킹만 구현했습니다.
 - demo-shop은 GA4 wire 형식을 흉내 낸 정적 페이지입니다. 실제 SDK 연동 데모가 아닙니다.
