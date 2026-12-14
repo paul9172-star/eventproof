@@ -100,6 +100,18 @@ test('mixpanel: 현행 SDK 기본형 /track/ + form data=JSON, $identify 제외'
   assert.equal(e!.properties.mp_lib, undefined);
 });
 
+
+test('mixpanel: $mp_* autocapture는 디코딩하고 $identify는 제외', () => {
+  const evs = mixpanelAdapter.decode(req('https://api-js.mixpanel.com/track/', JSON.stringify([
+    { event: '$identify', properties: { distinct_id: 'u1' } },
+    { event: '$mp_web_page_view', properties: { $mp_autocapture: true, current_url_path: '/' } },
+    { event: '$mp_click', properties: { $mp_autocapture: true } },
+  ])));
+  assert.deepEqual(evs.map((e) => e.name), ['$mp_web_page_view', '$mp_click']);
+  assert.equal(evs[0]!.meta.$mp_autocapture, true);
+  assert.equal(evs[0]!.properties.current_url_path, '/');
+});
+
 test('custom: match + JSONPath-lite 매핑 + const', () => {
   const a = makeCustomAdapter({
     match: 'https://api.mycompany.com/v1/events', format: 'json',

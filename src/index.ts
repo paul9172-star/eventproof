@@ -1,6 +1,6 @@
 export * from './core/types';
 export { parseSpec, loadSpec } from './core/spec';
-export { judge, exitCodeFor, computeCoverage } from './core/judge';
+export { judge, exitCodeFor, computeCoverage, SDK_AUTO_EVENTS, isSdkAutoEvent } from './core/judge';
 export { runAll, adapterFor } from './runner/runner';
 export { startStubServer, parseEndpointOverride } from './runner/stub';
 export type { StubServer, StubRequest } from './runner/stub';

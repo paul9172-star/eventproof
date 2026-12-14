@@ -131,7 +131,12 @@ export interface Spec {
     unload_flush: boolean;
     ignore: string[]; dedupe_identical: boolean; max_events: number;
   };
-  policy: { fail_on: 'error' | 'warning' | 'never'; undocumented: 'off' | 'warn' | 'error'; coverage: { min: number }; numeric_lenient: boolean; retry_infra: number };
+  policy: {
+    fail_on: 'error' | 'warning' | 'never'; undocumented: 'off' | 'warn' | 'error';
+    /** SDK 자동 이벤트를 W400 미등록 경고에서 제외한다 (기본 true) */
+    allow_sdk_auto_events: boolean;
+    coverage: { min: number }; numeric_lenient: boolean; retry_infra: number;
+  };
   property_aliases: Record<string, string[]>;
   custom?: CustomConfig;
   scenarios: Scenario[];

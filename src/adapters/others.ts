@@ -56,6 +56,8 @@ export const amplitudeAdapter: Adapter = {
  *   구형/타 클라이언트의 data=base64, JSON body, query data= 도 함께 받는다.
  * - identify()는 /track 으로 $identify 이벤트를, people.set은 /engage/ 로 보낸다.
  *   $identify 등 $-예약 이벤트는 Amplitude $identify와 마찬가지로 판정에서 제외한다.
+ *   단 autocapture의 $mp_* 이벤트는 디코딩해 판정으로 넘긴다. 기본 허용 목록에서
+ *   W400을 면제할지, policy.allow_sdk_auto_events: false로 경고할지는 judge가 정한다.
  */
 const MP_HOSTS = ['api.mixpanel.com', 'api-eu.mixpanel.com', 'api-in.mixpanel.com', 'api-js.mixpanel.com'];
 export const mixpanelAdapter: Adapter = {
@@ -70,7 +72,7 @@ export const mixpanelAdapter: Adapter = {
     const arr = Array.isArray(payload.data) ? payload.data : [payload.data];
     const out: DecodedEvent[] = [];
     for (const e of arr) {
-      if (!e?.event || String(e.event).startsWith('$')) continue; // $identify 등 예약 이벤트 무시
+      if (!e?.event || (String(e.event).startsWith('$') && !String(e.event).startsWith('$mp_'))) continue; // $identify 등 예약 이벤트 무시($mp_* autocapture는 판정으로)
       const properties: Record<string, unknown> = {};
       const meta: Record<string, unknown> = { transport: payload.transport };
       for (const [k, v] of Object.entries(e.properties ?? {})) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { checkSchema, exitCodeFor, GA4_ECOMMERCE_EVENTS, judge } from '../src/core/judge';
+import { checkSchema, exitCodeFor, GA4_ECOMMERCE_EVENTS, isSdkAutoEvent, judge, SDK_AUTO_EVENTS } from '../src/core/judge';
 import { parseSpec } from '../src/core/spec';
 import { NormalizedEvent, ScenarioRun, Spec } from '../src/core/types';
 
@@ -134,6 +134,58 @@ test('E300 중복 발사 / W400 미등록 / W402 금지 / W401 deprecated', () =
   const r = judge(spec, [run()], [good(), good(), ev('purchase_done'), ev('mystery'), ev('old_event')], []);
   const c = codes(r);
   for (const code of ['E300', 'W400', 'W402', 'W401']) assert.ok(c.includes(code as any), code);
+});
+
+
+test('SDK 자동 이벤트 기본 허용: GA4/Amplitude/Mixpanel 자동 이벤트는 W400 제외', () => {
+  const autoEvents = [
+    ev('first_visit'), ev('session_start'), ev('user_engagement'), ev('page_view'),
+    ev('scroll'), ev('click', { outbound: true }), ev('view_search_results'),
+    ev('video_start'), ev('video_progress'), ev('video_complete'), ev('file_download'),
+    ev('form_start'), ev('form_submit'),
+    ev('[Amplitude] Page Viewed', {}, { provider: 'amplitude' }),
+    ev('[Amplitude] Form Submitted', {}, { provider: 'amplitude' }),
+    ev('session_end', {}, { provider: 'amplitude' }),
+    ev('$mp_web_page_view', {}, { provider: 'mixpanel' }),
+    ev('$mp_click', {}, { provider: 'mixpanel' }),
+    ev('$mp_page_leave', {}, { provider: 'mixpanel' }),
+  ];
+  const r = judge(spec, [run()], [good(), ...autoEvents, ev('mystery')], []);
+  assert.deepEqual(r.findings.map((f) => [f.code, f.event]), [['W400', 'mystery']]);
+  assert.ok(SDK_AUTO_EVENTS.ga4.has('user_engagement'));
+  assert.ok(isSdkAutoEvent({ provider: 'amplitude', name: '[Amplitude] Future Autocapture', properties: {} }));
+  assert.ok(isSdkAutoEvent({ provider: 'mixpanel', name: '$mp_future_autocapture', properties: {} }));
+
+  // 같은 이름이라도 수동 click/custom page_view까지 숨기지는 않는다.
+  const manual = judge(spec, [run()], [
+    good(), ev('click'), ev('page_view', {}, { provider: 'custom' }),
+  ], []);
+  assert.deepEqual(
+    manual.findings.filter((f) => f.code === 'W400').map((f) => f.event).sort(),
+    ['click', 'page_view'],
+  );
+});
+
+test('policy.allow_sdk_auto_events: false면 자동 이벤트도 W400, 잘못된 값은 설정 오류', () => {
+  const strict = parseSpec(`${specYaml}\npolicy: { allow_sdk_auto_events: false }\n`);
+  assert.equal(strict.policy.allow_sdk_auto_events, false);
+  const r = judge(strict, [run()], [good(), ev('user_engagement'), ev('page_view')], []);
+  assert.deepEqual(
+    r.findings.filter((f) => f.code === 'W400').map((f) => f.event).sort(),
+    ['page_view', 'user_engagement'],
+  );
+  assert.equal(parseSpec(specYaml).policy.allow_sdk_auto_events, true);
+  assert.throws(
+    () => parseSpec(`${specYaml}\npolicy: { allow_sdk_auto_events: "false" }\n`),
+    /allow_sdk_auto_events/,
+  );
+
+  // 택소노미에 명시한 자동 이벤트는 허용 목록보다 택소노미 판정이 우선한다.
+  const explicit = parseSpec(specYaml.replace(
+    '  old_event: { deprecated: true }',
+    '  old_event: { deprecated: true }\n  page_view: { deprecated: true }',
+  ));
+  assert.deepEqual(codes(judge(explicit, [run()], [good(), ev('page_view')], [])), ['W401']);
 });
 
 test('E500 측정 ID 불일치', () => {

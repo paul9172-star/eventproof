@@ -1,6 +1,6 @@
 import {
   Coverage, DecodeError, EventSpec, Finding, FindingCode, NormalizedEvent,
-  Rule, ScenarioRun, Severity, Spec,
+  ProviderId, Rule, ScenarioRun, Severity, Spec,
 } from './types';
 import { maskPreview, maskUrl } from './mask';
 
@@ -31,6 +31,53 @@ export const GA4_ECOMMERCE_EVENTS = new Set([
   'view_promotion',
   'select_promotion',
 ]);
+
+/**
+ * SDK가 설정만으로 자동 발사하는 이벤트. 택소노미에 없어도 기본적으로
+ * W400 미등록 경고를 내지 않는다(policy.allow_sdk_auto_events: false로 끔).
+ * 택소노미에 명시하면 일반 이벤트와 똑같이 스키마·횟수·deprecated 판정을 받는다.
+ */
+export const SDK_AUTO_EVENTS: Record<ProviderId, ReadonlySet<string>> = {
+  ga4: new Set([
+    // 자동 수집 + 향상된 측정 + GTM 기본 이벤트
+    'first_visit', 'session_start', 'user_engagement', 'page_view', 'scroll',
+    'click', 'view_search_results', 'video_start', 'video_progress', 'video_complete',
+    'file_download', 'form_start', 'form_submit',
+    'gtm.js', 'gtm.dom', 'gtm.load',
+  ]),
+  amplitude: new Set([
+    // Browser SDK 2 autocapture. 버전에 따라 접두사·세션 이벤트 표기가 달라 함께 허용한다.
+    '[Amplitude] Attribution', '[Amplitude] Page Viewed', '[Amplitude] Form Started',
+    '[Amplitude] Form Submitted', '[Amplitude] File Downloaded', '[Amplitude] Element Clicked',
+    '[Amplitude] Element Changed', '[Amplitude] Rage Click', '[Amplitude] Dead Click',
+    '[Amplitude] Error Click', '[Amplitude] Thrashed Cursor', '[Amplitude] Network Request',
+    '[Amplitude] Web Vitals', '[Amplitude] Start Session', '[Amplitude] End Session',
+    'Page viewed', 'Session Started', 'Session Ended', 'Form started', 'Form submitted',
+    'File downloaded', 'Element clicked', 'Element changed',
+    'session_start', 'session_end',
+  ]),
+  mixpanel: new Set([
+    // JavaScript SDK autocapture의 raw event name
+    '$mp_web_page_view', '$mp_click', '$mp_dead_click', '$mp_rage_click',
+    '$mp_input_change', '$mp_scroll', '$mp_page_leave', '$mp_form_submit',
+    '$mp_page_view', '$mp_element_clicked', '$mp_page_scroll',
+  ]),
+  custom: new Set(),
+};
+
+export function isSdkAutoEvent(event: Pick<NormalizedEvent, 'provider' | 'name' | 'properties'>): boolean {
+  // GA4 향상된 측정의 click은 outbound=true인 외부 링크 클릭만 자동 이벤트다.
+  // 같은 이름의 수동 click까지 숨기지 않는다.
+  if (event.provider === 'ga4' && event.name === 'click') {
+    const outbound = event.properties.outbound;
+    return outbound === true || outbound === 'true' || outbound === 1 || outbound === '1';
+  }
+  if (SDK_AUTO_EVENTS[event.provider].has(event.name)) return true;
+  // 벤더가 예약한 자동 수집 네임스페이스는 SDK 버전이 늘어도 같은 성격이다.
+  if (event.provider === 'amplitude') return event.name.startsWith('[Amplitude] ');
+  if (event.provider === 'mixpanel') return event.name.startsWith('$mp_');
+  return false;
+}
 
 const GTAG_ITEMS_DROPPED_HINT = 'gtag가 비이커머스 이벤트의 items를 버렸을 가능성(view_cart 등 이커머스 이벤트명 확인)';
 
@@ -106,10 +153,15 @@ export function judge(spec: Spec, runs: ScenarioRun[], events: NormalizedEvent[]
   // 미등록 / deprecated (전 시나리오 합산, 이름당 1건)
   if (spec.policy.undocumented !== 'off') {
     const counts = new Map<string, NormalizedEvent[]>();
-    for (const e of events) { const a = counts.get(e.name) ?? []; a.push(e); counts.set(e.name, a); }
-    for (const [name, hits] of counts) {
+    for (const e of events) {
+      const key = `${e.provider}\0${e.name}`;
+      const a = counts.get(key) ?? []; a.push(e); counts.set(key, a);
+    }
+    for (const hits of counts.values()) {
+      const name = hits[0]!.name;
       const evSpec = spec.events[name];
       if (!evSpec) {
+        if (spec.policy.allow_sdk_auto_events && hits.every(isSdkAutoEvent)) continue;
         findings.push(mk('W400', {
           scenarioId: hits[0]!.scenarioId, event: name,
           severity: spec.policy.undocumented === 'error' ? 'error' : 'warning',

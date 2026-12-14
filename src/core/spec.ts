@@ -93,6 +93,10 @@ export function parseSpec(text: string): Spec {
   if (typeof unloadFlush !== 'boolean') {
     throw new ConfigError(`capture.unload_flush는 true|false여야 합니다 (실제: ${unloadFlush})`);
   }
+  const allowSdkAutoEvents = raw.policy?.allow_sdk_auto_events ?? true;
+  if (typeof allowSdkAutoEvents !== 'boolean') {
+    throw new ConfigError(`policy.allow_sdk_auto_events는 true|false여야 합니다 (실제: ${allowSdkAutoEvents})`);
+  }
   const vp = raw.viewport ?? {};
   return {
     version: 1,
@@ -116,6 +120,7 @@ export function parseSpec(text: string): Spec {
     policy: {
       fail_on: raw.policy?.fail_on ?? 'error',
       undocumented: raw.policy?.undocumented ?? 'warn',
+      allow_sdk_auto_events: allowSdkAutoEvents,
       coverage: { min: raw.policy?.coverage?.min ?? 0 },
       numeric_lenient: raw.policy?.numeric_lenient ?? true,
       retry_infra: raw.policy?.retry_infra ?? 1,

@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 65개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 69개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -68,6 +68,19 @@ scenarios:
   - id: checkout
     smart_wait_ms: 12000              # 시나리오별 오버라이드 (선택)
 ```
+
+
+## SDK 자동 이벤트 허용 목록
+
+GA4 자동 수집·향상된 측정(`first_visit`, `session_start`, `user_engagement`, `page_view`, `scroll`, outbound `click`, `view_search_results`, `video_*`, `file_download`, `form_start`/`form_submit`, GTM 기본 이벤트), Amplitude autocapture(`[Amplitude] Page Viewed` 등), Mixpanel autocapture(`$mp_web_page_view`, `$mp_click` 등)는 택소노미에 없어도 기본적으로 `W400` 미등록 경고를 내지 않습니다. 종료 플러시로 잡히는 이탈 이벤트 때문에 택소노미에 자동 이벤트를 일일이 등록할 필요가 없습니다.
+
+자동 이벤트까지 엄격히 검사하려면 끄세요.
+
+```yaml
+policy: { allow_sdk_auto_events: false }
+```
+
+택소노미에 자동 이벤트를 명시하면 허용 목록보다 택소노미가 우선해 스키마·발사 횟수·deprecated 판정을 그대로 받습니다. `forbid_events`에 넣은 자동 이벤트도 금지 판정(`W402`)을 받습니다. GA4 `click`은 `outbound: true`인 향상된 측정 이벤트만 자동 이벤트로 보고, 같은 이름의 수동 이벤트는 숨기지 않습니다.
 
 ## 로그인 상태 (storage_state)
 
@@ -234,7 +247,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 ### 남은 한계
 - 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다. `record`로 실제 탐색에서 초안을 만들 수 있지만, 탐색하지 않은 경로는 여전히 검사 범위 밖입니다.
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
-- 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 택소노미에 없으면 미정의 경고가 될 수 있으니 필요하면 택소노미에 넣거나 `unload_flush: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다.
+- 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 알려진 SDK 자동 이벤트는 기본 허용 목록으로 `W400`에서 제외하며, 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
 - 캡차·2FA·소셜 로그인은 수행하지 않으며, storage_state 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.
 - gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 E200 메시지에 이 가능성을 힌트로 붙입니다. 후속 이벤트 배치 지연은 스마트 웨이트(기본 상한 8초)가 기다리므로 수동 대기 스텝은 필요 없지만, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
