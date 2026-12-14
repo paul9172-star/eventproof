@@ -11,7 +11,7 @@ import { Adapter, CapturedRequest, DecodedEvent } from '../src/core/types';
  * 2026-12-14 캡처: gtag.js(버전 미공개) / @amplitude/analytics-browser 2.55.0 /
  * mixpanel-browser 2.87.0. 가짜 ID만 사용, 벤더 전송 0건(route 인터셉트).
  */
-interface FixtureRequest { url: string; method: string; body: string | null }
+interface FixtureRequest { url: string; method: string; body: string | null; bodyEncoding?: string }
 interface Fixture { sdks: Record<string, { scenarios: { id: string; requests: FixtureRequest[] }[] }> }
 
 const fixture = JSON.parse(
@@ -23,7 +23,7 @@ function requests(sdk: string, scenarioId: string): CapturedRequest[] {
   assert.ok(scenario, `${sdk}/${scenarioId} 시나리오가 픽스처에 있어야 함`);
   return scenario.requests.map((r, i) => ({
     id: `${sdk}-${i}`, url: r.url, method: r.method, headers: {},
-    body: r.body ? Buffer.from(r.body) : null,
+    body: r.body ? Buffer.from(r.body, r.bodyEncoding === 'base64' ? 'base64' : 'utf8') : null,
     ts: 0, source: 'route' as const, scenarioId, stepIndex: 0,
   }));
 }
@@ -104,4 +104,42 @@ test('실 SDK Mixpanel: 기본 배치 data=[...] 배열 1건 분해', () => {
   assert.deepEqual(evs.map((e) => e.name), ['purchase', 'cart_view']);
   assert.equal(evs[0]!.properties.value, 24000);
   assert.equal(evs[0]!.meta.transport, 'form-json');
+});
+
+test('실 SDK GA4: user_properties up./upn. + uid는 meta로', () => {
+  const evs = decodeAll(ga4Adapter, requests('ga4', 'user-properties'));
+  assert.deepEqual(evs.map((e) => e.name), ['level_up']);
+  const ev = evs[0]!;
+  assert.equal(ev.properties.level, 3);
+  assert.equal(ev.properties.character, 'mage');
+  assert.deepEqual(ev.meta.user_properties, { plan: 'pro', level: 3, beta_tester: 'true' });
+  assert.equal(ev.meta.uid, 'fake-user-1');
+  assert.equal(ev.properties.plan, undefined, 'user_properties는 이벤트 속성이 아님');
+});
+
+test('실 SDK Amplitude: Revenue 객체 revenue_amount 정규화 + 그룹, $identify/$groupidentify 제외', () => {
+  const evs = decodeAll(amplitudeAdapter, requests('amplitude', 'revenue-and-groups'));
+  assert.deepEqual(evs.map((e) => e.name), ['revenue_amount', 'Checkout Completed']);
+  const rev = evs[0]!;
+  assert.equal(rev.properties.product_id, 'sku_9');
+  assert.equal(rev.properties.price, 12000);
+  assert.equal(rev.properties.quantity, 2);
+  assert.equal(rev.properties.currency, 'KRW');
+  assert.equal(rev.properties.revenue_type, 'purchase');
+  assert.equal(rev.properties.revenue, 24000, 'top-level revenue가 없어 price×quantity로 계산');
+  assert.equal(rev.properties.coupon, 'FAKE10');
+  assert.equal(rev.properties.$price, undefined, '$ 키는 정규화돼 남지 않음');
+  assert.deepEqual(evs[1]!.meta.groups, { company: 'fake-co' });
+});
+
+test('실 SDK Mixpanel: people/groups는 비매칭, 슈퍼프로퍼티·그룹은 이벤트에 실림', () => {
+  const reqs = requests('mixpanel', 'people-and-groups');
+  const nonEvent = reqs.filter((r) => r.url.includes('/engage') || r.url.includes('/groups'));
+  assert.ok(nonEvent.length >= 4 && nonEvent.every((r) => !mixpanelAdapter.matches(r)),
+    'people.set/increment /engage/와 get_group().set /groups/는 이벤트 어댑터에 매칭되면 안 됨');
+  const evs = decodeAll(mixpanelAdapter, reqs);
+  assert.deepEqual(evs.map((e) => e.name), ['checkout_completed'], '$identify 제외');
+  assert.equal(evs[0]!.properties.value, 24000);
+  assert.equal(evs[0]!.properties.plan, 'pro', 'register 슈퍼프로퍼티는 이벤트 속성');
+  assert.deepEqual(evs[0]!.properties.company, ['fake-co'], 'set_group 값은 이벤트 속성으로 실림');
 });

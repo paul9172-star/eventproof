@@ -79,7 +79,7 @@ function decodeOne(p: URLSearchParams, query: URLSearchParams): DecodedEvent | n
     }
   }
   if (items.length) properties.items = items.filter(Boolean);
-  for (const k of ['tid', 'cid', 'sid', '_p', '_s', 'dl', 'dt']) {
+  for (const k of ['tid', 'cid', 'sid', '_p', '_s', 'dl', 'dt', 'uid']) {
     const v = p.get(k) ?? query.get(k);
     if (v != null) meta[k] = v;
   }

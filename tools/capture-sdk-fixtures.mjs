@@ -78,6 +78,46 @@ window.__fire = () => {
   mixpanel.people.set({ plan: 'pro' });
 };
 </script>`,
+  '/ga4-user-props.html': `<!doctype html><meta charset="utf-8"><title>ga4 user properties capture</title>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script>
+<script src="/gtag.js"></script><script>
+gtag('js', new Date());
+gtag('config', 'G-FAKE000000', { send_page_view: false, user_id: 'fake-user-1' });
+window.__fire = () => {
+  gtag('set', 'user_properties', { plan: 'pro', level: 3, beta_tester: true });
+  gtag('event', 'level_up', { level: 3, character: 'mage' });
+};
+</script>`,
+  '/amplitude-revenue.html': `<!doctype html><meta charset="utf-8"><title>amplitude revenue capture</title>
+<script src="/amplitude.js"></script><script>
+window.__ready = amplitude.init('FAKE_API_KEY_EVENTPROOF_0000000000', { defaultTracking: false, autocapture: false }).promise;
+window.__fire = async () => {
+  await window.__ready;
+  amplitude.setUserId('fake-user-1');
+  amplitude.setGroup('company', 'fake-co');
+  const gi = new amplitude.Identify(); gi.set('plan', 'pro');
+  amplitude.groupIdentify('company', 'fake-co', gi);
+  const rev = new amplitude.Revenue();
+  rev.setProductId('sku_9').setPrice(12000).setQuantity(2).setRevenueType('purchase').setCurrency('KRW');
+  rev.setEventProperties({ coupon: 'FAKE10' });
+  amplitude.revenue(rev);
+  amplitude.track('Checkout Completed', { value: 24000, currency: 'KRW' }, { groups: { company: 'fake-co' } });
+  await amplitude.flush().promise;
+};
+</script>`,
+  '/mixpanel-people-groups.html': `<!doctype html><meta charset="utf-8"><title>mixpanel people groups capture</title>
+<script src="/mixpanel.js"></script><script>
+mixpanel.init('FAKE_TOKEN_EVENTPROOF_000000000000', { track_pageview: false, persistence: 'localStorage', batch_requests: false });
+window.__fire = () => {
+  mixpanel.identify('fake-user-1');
+  mixpanel.register({ plan: 'pro' });
+  mixpanel.set_group('company', 'fake-co');
+  mixpanel.people.set({ plan: 'pro', level: 3 });
+  mixpanel.people.increment('login_count', 1);
+  mixpanel.get_group('company', 'fake-co').set({ plan: 'pro', seats: 5 });
+  mixpanel.track('checkout_completed', { value: 24000, currency: 'KRW' });
+};
+</script>`,
   '/mixpanel-batch.html': `<!doctype html><meta charset="utf-8"><title>mixpanel batch capture</title>
 <script src="/mixpanel.js"></script><script>
 mixpanel.init('FAKE_TOKEN_EVENTPROOF_000000000000', { track_pageview: false, persistence: 'localStorage' });
@@ -117,7 +157,11 @@ async function capture(browser, base, pagePath, waitMs) {
     const url = req.url();
     if (url.startsWith(base) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
     const buf = req.postDataBuffer();
-    external.push({ url, method: req.method(), headers: req.headers(), body: buf ? buf.toString('utf8') : null });
+    // gzip 등 바이너리 본문(Amplitude 대용량 배치)은 utf8 변환 시 깨지므로 base64로 기록한다.
+    const isGzip = buf && buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+    external.push({ url, method: req.method(), headers: req.headers(),
+      body: buf ? (isGzip ? buf.toString('base64') : buf.toString('utf8')) : null,
+      ...(isGzip ? { bodyEncoding: 'base64' } : {}) });
     return route.fulfill(vendorResponse(url)); // 벤더로 실제 전송하지 않는다
   });
   const page = await context.newPage();
@@ -139,7 +183,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox'] });
 const out = {};
-for (const p of Object.keys(PAGES)) {
+const only = opt('--only', null); // 예: --only /amplitude-revenue.html
+for (const p of Object.keys(PAGES).filter((p) => !only || p === only)) {
   out[p] = await capture(browser, base, p, p.startsWith('/ga4') ? 12000 : 5000);
   console.log(`${p}: 외부 요청 ${out[p].length}건 인터셉트(전송 0건)`);
 }

@@ -38,6 +38,17 @@
               "body": null
             }
           ]
+        },
+        {
+          "id": "user-properties",
+          "note": "config user_id(uid) + set user_properties(plan 문자열·level 숫자·beta_tester 불리언) 후 level_up. up./upn.으로 실림",
+          "requests": [
+            {
+              "url": "https://www.google-analytics.com/g/collect?v=2&tid=G-FAKE000000&gtm=45je6ca0h2za204xf4&_p=1797252583928&gcd=13l3l3l3l1l1&npa=0&dma=0&cid=1670395831.1797252585&frm=0&pscdl=noapi&rcb=8&sr=1280x720&uaa=x86&uab=64&uafvl=Chromium%3B160.0.8195.19%7CHeadlessChrome%3B160.0.8195.19%7CNot)A%253BBrand%3B99.0.0.0&uam=&uamb=0&uap=Linux&uapv=&uaw=0&ul=en-us&_s=1&tag_exp=115616986~115938466~115938468~120385422~124411063~124706729~124706737~124896445&uid=fake-user-1&sid=1797252585&sct=1&seg=0&dl=http%3A%2F%2F127.0.0.1%2Fga4-user-props.html&dt=ga4%20user%20properties%20capture&en=level_up&_fv=1&_nsi=1&_ss=1&_ee=1&epn.level=3&ep.character=mage&up.plan=pro&upn.level=3&up.beta_tester=true&tfd=1666",
+              "method": "POST",
+              "body": null
+            }
+          ]
         }
       ]
     },
@@ -64,6 +75,28 @@
               "url": "https://api2.amplitude.com/2/httpapi",
               "method": "POST",
               "body": "{\"api_key\":\"FAKE_API_KEY_EVENTPROOF_0000000000\",\"events\":[{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461055,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"537c9b54-3d7c-4ca1-a558-5e94be5a8c32\",\"event_type\":\"$identify\",\"user_properties\":{\"$set\":{\"plan\":\"pro\"}},\"event_id\":0,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"},{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461056,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"66ed7926-5f61-4671-8e3d-9d72e2571fb2\",\"event_type\":\"Purchase Completed\",\"event_properties\":{\"value\":24000,\"currency\":\"KRW\",\"item_count\":2,\"items\":[{\"id\":\"sku_9\",\"price\":12000}]},\"event_id\":1,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"},{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461056,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"5666b610-d661-4062-88db-06fe65fecf85\",\"event_type\":\"Cart Viewed\",\"event_properties\":{\"item_count\":1},\"event_id\":2,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"}],\"options\":{},\"client_upload_time\":\"2026-12-14T10:01:01.058Z\"}"
+            }
+          ]
+        },
+        {
+          "id": "revenue-and-groups",
+          "note": "setGroup+$groupidentify+Revenue 객체(revenue_amount, $productId 등, gzip 본문 base64 저장)+일반 이벤트. $identify/$groupidentify 제외 확인용",
+          "requests": [
+            {
+              "url": "https://sr-client-cfg.amplitude.com/config/FAKE_API_KEY_EVENTPROOF_0000000000?config_group=browser",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "https://sr-client-cfg.amplitude.com/config/FAKE_API_KEY_EVENTPROOF_0000000000?config_group=browser",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "https://api2.amplitude.com/2/httpapi",
+              "method": "POST",
+              "body": "H4sIAAAAAAAAA+2VUW/UOBDHv0o02geQ4q3t2IkTnqqqHGiBIiiU43SKHGfSWpuNfYlTsVT73ZF3KaIg0CGE7h7ISzQeT/4z/v3l3ID2tl7jFip4eLw6rY+fP65Xp3/Wp69Pn50/f3F29rCmnx5IAa9xCBNUf93APOFY2xYq6PQaSQwJgxRavLYGDxndNEw0bUcaRQURTEuiM6kIZqrQRqLM21gy4TRZN+xrWFEWXPKCFoLKFILd4GeLSpUsBd/r0LlxAxVcYAMp9Hq4nPUlQgU4kFcvIQXroYLFiBsXMIbDhGM4dFV0ed6YsiScl0hE0RVEmbYhQggpVJbTTKrbWeuw9fGzC9viEGy3hfQwuR+dxzFYnKC6gcWEIb6N23g9bG8PxTjY7VK4HN3sp2/kb4ViazSF3jajHuMOvfG9DXOLJExHfCnlkt6K60scAlTw1L23fa+P5JIm994w9iB5Yof5XfJO5XUu7ifH3vd4gc3KhiOZFcssT+6tHp0/fZImvV1j8geatbufPELd9jhNJ1ej2+ARy+mSLhUr5ZKVyUvd6dF+LIdd+t+R5z9NvqWFEryhhBe6JaIQSJRSjDSFbiijuhTSfEV+T+8z/Pv4G/x9rweowI8/CJ79Bv9LwaNirUbkRDdYEFE0mjQmawjvNJOq27f8JfgxRjPWeuPmIXzK3gVv3Ozd8PH6ZJHTwo+unU14HHWn9VyXcfGfWQ/Bhi1UfL/Fmjgjp5SmseW90vlB18+judJTHGFh5nHEwURXrF5c3PUM/+2ZX+oZI3jRykwQiqUmQsiOaFZmRPGiaaVBbPlXv4mTq3hIc0hO3Mb3GLCFf3kL3LXVte5nhIqLvUG+54Ls/++Cv1NwPlg3xNF2KZjexu5n3zvd1gd0wCnPCeOEiXPGK8kqoZaqzN7C7gMHfKNJpQgAAA==",
+              "bodyEncoding": "base64"
             }
           ]
         }
@@ -113,6 +146,47 @@
               "url": "https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1797242477848",
               "method": "POST",
               "body": "data=%5B%7B%22event%22%3A%22purchase%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel-batch.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22ql050e096ynxg37z%22%2C%22time%22%3A1797242474.36%2C%22distinct_id%22%3A%22%24device%3A87f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24device_id%22%3A%2287f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22value%22%3A24000%2C%22currency%22%3A%22KRW%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22mp_sent_by_lib_version%22%3A%222.87.0%22%7D%7D%2C%7B%22event%22%3A%22cart_view%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel-batch.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22haysajo9s06v49h0%22%2C%22time%22%3A1797242474.361%2C%22distinct_id%22%3A%22%24device%3A87f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24device_id%22%3A%2287f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22item_count%22%3A1%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22mp_sent_by_lib_version%22%3A%222.87.0%22%7D%7D%5D"
+            }
+          ]
+        },
+        {
+          "id": "people-and-groups",
+          "note": "identify+register 슈퍼프로퍼티+set_group+people.set/increment(/engage/)+get_group().set(/groups/)+checkout_completed. people/groups는 이벤트 어댑터 비매칭 확인용",
+          "requests": [
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797252605732",
+              "method": "POST",
+              "body": "data=%7B%22%24set_once%22%3A%7B%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/track/?ip=1&_=1797252605735",
+              "method": "POST",
+              "body": "data=%7B%22event%22%3A%22%24identify%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%2Fmixpanel-people-groups.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22c5ypsw7egs20r2q6%22%2C%22time%22%3A1797252605.735%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22%24anon_distinct_id%22%3A%22%24device%3Af4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797252605737",
+              "method": "POST",
+              "body": "data=%7B%22%24set%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24browser_version%22%3A160%2C%22company%22%3A%5B%22fake-co%22%5D%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797252605737",
+              "method": "POST",
+              "body": "data=%7B%22%24set%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24browser_version%22%3A160%2C%22plan%22%3A%22pro%22%2C%22level%22%3A3%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797252605738",
+              "method": "POST",
+              "body": "data=%7B%22%24add%22%3A%7B%22login_count%22%3A1%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/groups/?ip=1&_=1797252605738",
+              "method": "POST",
+              "body": "data=%7B%22%24set%22%3A%7B%22plan%22%3A%22pro%22%2C%22seats%22%3A5%7D%2C%22%24group_key%22%3A%22company%22%2C%22%24group_id%22%3A%22fake-co%22%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/track/?ip=1&_=1797252605739",
+              "method": "POST",
+              "body": "data=%7B%22event%22%3A%22checkout_completed%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%2Fmixpanel-people-groups.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%221gaepmkzfx41kgza%22%2C%22time%22%3A1797252605.739%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22plan%22%3A%22pro%22%2C%22company%22%3A%5B%22fake-co%22%5D%2C%22value%22%3A24000%2C%22currency%22%3A%22KRW%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
             }
           ]
         }

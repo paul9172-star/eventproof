@@ -21,12 +21,27 @@ export const amplitudeAdapter: Adapter = {
     const events = Array.isArray(parsed.events) ? parsed.events : [];
     const out: DecodedEvent[] = [];
     for (const e of events) {
-      if (!e?.event_type || String(e.event_type).startsWith('$')) continue; // $identify 등 무시
+      if (!e?.event_type || String(e.event_type).startsWith('$')) continue; // $identify·$groupidentify 등 무시
       const properties: Record<string, unknown> = { ...(e.event_properties ?? {}) };
+      // Revenue 객체 실측(2.55.0): event_type=revenue_amount, $productId/$quantity/
+      // $price/$revenueType/$currency가 event_properties에 실리고 top-level
+      // revenue는 없다(서버 계산). 택소노미 이름으로 정규화한다.
+      const REVENUE_KEYS: Record<string, string> = {
+        $productId: 'product_id', $quantity: 'quantity', $price: 'price',
+        $revenueType: 'revenue_type', $currency: 'currency', $revenue: 'revenue',
+        $receipt: 'receipt', $receiptSig: 'receipt_sig',
+      };
+      for (const [from, to] of Object.entries(REVENUE_KEYS)) {
+        if (properties[from] !== undefined) { properties[to] = properties[from]; delete properties[from]; }
+      }
       for (const k of ['price', 'quantity', 'revenue', 'currency']) if (e[k] !== undefined) properties[k] = e[k];
+      if (properties.revenue === undefined
+        && typeof properties.price === 'number' && typeof properties.quantity === 'number') {
+        properties.revenue = properties.price * properties.quantity; // Amplitude 서버 계산과 동일
+      }
       out.push({
         name: e.event_type, properties, fidelity: 'wire',
-        meta: { insert_id: e.insert_id, user_id: e.user_id, device_id: e.device_id, time: e.time, session_id: e.session_id, user_properties: e.user_properties },
+        meta: { insert_id: e.insert_id, user_id: e.user_id, device_id: e.device_id, time: e.time, session_id: e.session_id, user_properties: e.user_properties, groups: e.groups, group_properties: e.group_properties },
       });
     }
     return out;

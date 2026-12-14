@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 54개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 57개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -171,7 +171,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 ### 검증 완료 (2026-12-14)
 - **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
-- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up, Amplitude 2.55.0 배치, Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
+- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
 - **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로.
@@ -181,7 +181,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다.
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
 - 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수 불가 — 언로드 이벤트는 `goto` 스텝으로 떠나며 검사하세요.
-- SDK 버전 변화·미캡처 기능(Amplitude revenue, GA4 user_properties 등)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
+- SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
 - 로그인을 수행하지는 않으며 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식과 스크린샷 속 개인정보는 남을 수 있습니다.
 - gtag는 비이커머스 이벤트의 `items`를 버리고(`view_cart` 사용), 후속 이벤트 배치 지연으로 대기 스텝이 필요합니다.
 
