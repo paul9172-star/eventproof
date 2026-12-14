@@ -22,8 +22,8 @@ AI 코드 리뷰·정적 분석이 원리적으로 못 보는 층(런타임 DOM,
 </p>
 
 <p align="center">
-  <img src="docs/images/html-report.png" alt="HTML 리포트 — E010 클릭 차단 판정과 차단 시점 스크린샷" width="100%">
-  <br><sub>HTML 리포트 — 판정 근거·다음 조치·차단 시점 스크린샷을 파일 하나에 담습니다(외부 요청 0, 입력 필드 값은 촬영 전에 가림).</sub>
+  <img src="docs/images/html-report.png" alt="HTML 리포트 — E010 클릭 차단 판정과 커버리지" width="100%">
+  <br><sub>HTML 리포트 — 결함마다 사실·기대·다음 조치와 커버리지·미도달 이벤트를 담습니다. 클릭이 막힌 경우 그 시점 스크린샷도 붙습니다(외부 요청 0, 입력 필드 값은 촬영 전에 가림).</sub>
 </p>
 
 ## 빠른 시작
