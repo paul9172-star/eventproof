@@ -65,7 +65,7 @@ if (path === '/cart') {
     e.preventDefault();
     const u = document.querySelector('[data-testid=login-username]').value;
     const pw = document.querySelector('[data-testid=login-password]').value;
-    if (!u || !pw) { document.querySelector('[data-testid=login-error]').hidden = false; return; }
+    if (!u || !pw || pw === 'wrong-password') { document.querySelector('[data-testid=login-error]').hidden = false; return; }
     document.cookie = 'demo_session=logged-in; path=/';
     location.href = '/mypage';
   });

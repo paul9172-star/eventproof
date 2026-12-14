@@ -125,13 +125,32 @@ export function judge(spec: Spec, runs: ScenarioRun[], events: NormalizedEvent[]
         if (blockedExplainsMissing) continue; // 원인은 E010으로 이미 보고됨
         if (run.infraError) continue;          // 인프라 실패는 MISSING으로 오보하지 않음
         const de = decodeErrors.filter((d) => d.scenarioId === run.id);
+        // 세션 만료 구분: storage_state/login 맥락에서 로그인 화면으로 떨어진 정황이
+        // 있을 때만 붙인다. 코드·exit는 E100 그대로이고 원인 후보만 구분해 보여준다.
+        const manualLoginAttempt =
+          run.spec.steps.some((s) => s.action === 'fill' && /password|passwd|pwd/i.test(s.selector ?? '')) &&
+          run.spec.steps.some((s) => s.action === 'click' && /login|sign[-_ ]?in|submit/i.test(s.selector ?? ''));
+        const authContext = Boolean(spec.storage_state) || manualLoginAttempt || run.spec.steps.some((s) => s.action === 'login');
+        const sessionSuspect = authContext ? run.sessionExpirySuspect : undefined;
+        const hints: string[] = [];
+        if (sessionSuspect) {
+          hints.push('트래킹 코드보다 먼저 storage_state 재발급 또는 로그인 성공 여부를 확인하세요. 만료된 세션으로 로그인 화면에 떨어지면 회원 전용 이벤트가 발사되지 않습니다.');
+        }
+        if (de.length) {
+          hints.push(`단, 해석하지 못한 패킷 ${de.length}건이 있어 이 판정은 신뢰할 수 없습니다(needs_review). 어댑터 형식부터 확인하세요.`);
+        }
+        if (hints.length === 0) {
+          hints.push('클릭은 도달했고 요청이 없습니다 → SDK 초기화 또는 이벤트 호출부를 확인하세요.');
+        }
         findings.push(mk('E100', {
           scenarioId: run.id, event: exp.name, severity: evSpec.severity ?? 'error',
-          message: `이벤트 '${exp.name}'이(가) 발사되지 않았습니다 (시나리오 종료 후 ${exp.within_ms}ms 내 관측 0건)`,
-          expected: `${exp.name} 1회 이상`, actual: '관측 0건',
-          hint: de.length
-            ? `단, 해석하지 못한 패킷 ${de.length}건이 있어 이 판정은 신뢰할 수 없습니다(needs_review). 어댑터 형식부터 확인하세요.`
-            : '클릭은 도달했고 요청이 없습니다 → SDK 초기화 또는 이벤트 호출부를 확인하세요.',
+          message: `이벤트 '${exp.name}'이(가) 발사되지 않았습니다 (시나리오 종료 후 ${exp.within_ms}ms 내 관측 0건)${sessionSuspect ? ` — 세션 만료 의심 (로그인 화면으로 떨어짐: ${sessionSuspect.signals.join(', ')})` : ''}`,
+          expected: `${exp.name} 1회 이상`,
+          actual: sessionSuspect
+            ? { observed: 0, sessionExpirySuspected: true, signals: sessionSuspect.signals, url: sessionSuspect.url }
+            : '관측 0건',
+          hint: hints.join(' '),
+          ...(sessionSuspect ? { evidence: { url: maskUrl(sessionSuspect.url) } } : {}),
         }));
         continue;
       }

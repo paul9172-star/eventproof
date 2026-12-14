@@ -162,6 +162,13 @@ export interface StepResult {
   endedAt: number;
 }
 
+/** 기대 이벤트 누락 시점에 로그인 화면으로 떨어진 정황. 본문 원문 없이 신호 이름만 남긴다. */
+export interface SessionExpirySuspect {
+  /** 마스킹된 현재 URL */
+  url: string;
+  signals: string[];
+}
+
 export interface ScenarioRun {
   id: string;
   spec: Scenario;
@@ -171,6 +178,8 @@ export interface ScenarioRun {
   blocked: BlockedStep[];
   infraError?: string;
   screenshotPath?: string;
+  /** storage_state/login 맥락에서 기대 이벤트가 누락되고 로그인 화면 신호가 겹친 경우 */
+  sessionExpirySuspect?: SessionExpirySuspect;
 }
 
 export interface Finding {

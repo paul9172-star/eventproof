@@ -9,6 +9,7 @@ import {
 import { envRefName, validateStorageState } from '../core/spec';
 import { maskPreview, maskUrl } from '../core/mask';
 import { startStubServer, StubServer } from './stub';
+import { detectSessionExpiry, hasAuthContext, intendsLoginScreen } from './session';
 import { ga4Adapter } from '../adapters/ga4';
 import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../adapters/others';
 
@@ -467,6 +468,22 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         }
         await page.waitForTimeout(200);
         await harvestStash();
+        // 세션 만료 감지: storage_state/login 맥락에서 기대 이벤트가 아직 없고
+        // 현재 페이지가 로그인 화면으로 떨어졌으면 정황을 남긴다.
+        // 종료 플러시가 URL을 바꾸기 전에 관찰해야 하고, 원래 로그인 화면을
+        // 검사하는 시나리오(intendsLoginScreen)는 오탐 방지를 위해 제외한다.
+        // 언로드 비콘으로 뒤늦게 이벤트가 오면 judge가 E100 자체를 내지 않는다.
+        if (
+          hasAuthContext(spec, scenario) &&
+          !intendsLoginScreen(scenario) &&
+          run.blocked.length === 0 &&
+          !run.infraError &&
+          scenario.expect_events.some((exp) =>
+            events.filter((e) => e.scenarioId === scenario.id && e.name === exp.name).length <
+            (spec.events[exp.name]?.min_fires ?? 1))
+        ) {
+          run.sessionExpirySuspect = await detectSessionExpiry(page);
+        }
         await flushUnload(); // 종료 pagehide 비콘 발생·회수 (컨텍스트 닫기 전)
       } catch (e: any) {
         run.infraError = e instanceof InfraError ? e.message : `실행 실패: ${e.message.split('\n')[0]}`;

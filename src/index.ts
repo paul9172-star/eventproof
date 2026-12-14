@@ -2,6 +2,8 @@ export * from './core/types';
 export { parseSpec, loadSpec } from './core/spec';
 export { judge, exitCodeFor, computeCoverage, SDK_AUTO_EVENTS, isSdkAutoEvent } from './core/judge';
 export { runAll, adapterFor } from './runner/runner';
+export { classifyLoginScreen, detectSessionExpiry, hasAuthContext, intendsLoginScreen, isLoginUrl } from './runner/session';
+export type { LoginScreenObservation } from './runner/session';
 export { startStubServer, parseEndpointOverride } from './runner/stub';
 export type { StubServer, StubRequest } from './runner/stub';
 export { renderCli, renderHtml, renderJson } from './report/report';

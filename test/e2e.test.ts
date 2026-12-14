@@ -224,6 +224,85 @@ events:
   }
 });
 
+// 세션 만료 감지: 만료된 storage_state로 로그인 화면에 떨어지면 E100에 구분 표시하고,
+// 원래 로그인 화면 검사·결제 비밀번호 필드 같은 오탐 케이스에는 붙이지 않는다.
+test('E2E: 만료 세션은 E100에 세션 만료 의심 표시, 오탐 케이스는 제외', { timeout: 60000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventproof-expired-'));
+  process.env.EVENTPROOF_TEST_USERNAME = 'demo-user';
+  process.env.EVENTPROOF_TEST_PASSWORD = 'wrong-password';
+  try {
+    // 쿠키가 없는(만료된 것과 같은) storage_state
+    fs.writeFileSync(path.join(dir, 'auth.json'), JSON.stringify({ cookies: [], origins: [] }));
+    const cfg = path.join(dir, 'eventproof.yaml');
+    fs.writeFileSync(cfg, `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+storage_state: ./auth.json
+capture: { settle_ms: 400, flush_timeout_ms: 600 }
+policy: { undocumented: off }
+scenarios:
+  - id: expired-mypage
+    path: "/mypage"
+    steps: [{ action: wait_ms, ms: 200 }]
+    expect_events: [mypage_view]
+  - id: intended-login
+    path: "/login"
+    steps: [{ action: wait_ms, ms: 200 }]
+    expect_events: [mypage_view]
+  - id: checkout-password
+    path: "/checkout"
+    steps: [{ action: wait_ms, ms: 200 }]
+    expect_events: [mypage_view]
+events:
+  mypage_view:
+    max_fires: 1
+    required: { member_tier: { type: string, enum: [gold, silver] } }
+`);
+    const spec = loadSpec(cfg);
+    const out = await runAll(spec);
+    const findings = judge(spec, out.runs, out.events, out.decodeErrors).findings;
+    const byScenario = new Map(findings.map((f) => [f.scenarioId, f]));
+    assert.match(byScenario.get('expired-mypage')!.message, /세션 만료 의심/);
+    assert.match(byScenario.get('expired-mypage')!.hint!, /storage_state 재발급/);
+    assert.doesNotMatch(byScenario.get('intended-login')!.message, /세션 만료 의심/, '원래 로그인 화면 검사는 오탐 제외');
+    assert.doesNotMatch(byScenario.get('checkout-password')!.message, /세션 만료 의심/, '결제 비밀번호 필드는 오탐 제외');
+
+    // login 스텝 제출 뒤에도 로그인 화면에 머물면 같은 구분 표시
+    const loginSpec = parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 400, flush_timeout_ms: 600 }
+policy: { undocumented: off }
+scenarios:
+  - id: login-failed
+    path: "/"
+    steps:
+      - action: login
+        url: "/login"
+        username: env:EVENTPROOF_TEST_USERNAME
+        password: env:EVENTPROOF_TEST_PASSWORD
+        username_selector: "[data-testid=login-username]"
+        password_selector: "[data-testid=login-password]"
+        submit_selector: "[data-testid=login-submit]"
+    expect_events: [mypage_view]
+events:
+  mypage_view: { max_fires: 1 }
+`);
+    const loginOut = await runAll(loginSpec);
+    const loginFinding = judge(loginSpec, loginOut.runs, loginOut.events, loginOut.decodeErrors).findings[0]!;
+    assert.equal(loginFinding.code, 'E100');
+    assert.match(loginFinding.message, /세션 만료 의심/);
+  } finally {
+    delete process.env.EVENTPROOF_TEST_USERNAME;
+    delete process.env.EVENTPROOF_TEST_PASSWORD;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('storage_state 파일 없음/형식 오류는 설정 오류, 내용 비노출', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventproof-auth-'));
   try {
