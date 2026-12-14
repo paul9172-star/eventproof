@@ -23,11 +23,15 @@ export interface PrCommentData {
 const ICON = { error: '❌', warning: '⚠️', info: 'ℹ️' } as const;
 const MAX_TABLE_ROWS = 5;
 
-const cell = (s: unknown) => maskText(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+// 검사 대상 사이트가 정한 문자열(이벤트 이름·메시지)이 PR에서 @멘션·HTML로 해석되지 않게 막는다
+const cell = (s: unknown) =>
+  maskText(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').replace(/</g, '&lt;').replace(/@/g, '@\u200b');
+// 코드 스팬 안에서는 멘션·HTML이 해석되지 않는다. 백틱만 막아 스팬 밖으로 못 나가게 한다
+const codeCell = (s: unknown) => `\`${maskText(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').replace(/`/g, "'")}\``;
 
 function row(f: Finding): string {
   const note = f.code === 'E010' ? ' (실행/UI 차단 — 데이터 결함 아님)' : '';
-  return `| ${ICON[f.severity]} | ${f.code} | ${cell(f.scenarioId ?? '-')} | ${f.event ? `\`${cell(f.event)}\`` : '-'} | ${cell(f.message)}${note} |`;
+  return `| ${ICON[f.severity]} | ${f.code} | ${cell(f.scenarioId ?? '-')} | ${f.event ? codeCell(f.event) : '-'} | ${cell(f.message)}${note} |`;
 }
 
 /**
@@ -66,7 +70,7 @@ export function renderPrComment(d: PrCommentData): string {
     const withPacket = shown.find((f) => f.evidence?.bodyPreview || f.evidence?.url);
     if (withPacket) {
       lines.push('');
-      lines.push(`<details><summary>원본 패킷 (${cell(withPacket.scenarioId ?? '-')} · \`${cell(withPacket.event ?? '-')}\`)</summary>`);
+      lines.push(`<details><summary>원본 패킷 (${cell(withPacket.scenarioId ?? '-')} · ${codeCell(withPacket.event ?? '-')})</summary>`);
       lines.push('');
       lines.push('```');
       if (withPacket.evidence?.url) lines.push(maskUrl(withPacket.evidence.url));
