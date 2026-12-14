@@ -504,3 +504,84 @@ events: {}
   const spec = parseSpec(base(`        username: env:EVENTPROOF_MISSING_USERNAME\n        password: env:EVENTPROOF_MISSING_PASSWORD\n${selectors}`));
   await assert.rejects(() => runAll(spec), /환경변수 EVENTPROOF_MISSING_USERNAME가 설정되지 않았습니다/);
 });
+
+// CMP 동의 헬퍼: 동의 전에는 이벤트가 없고, consent 스텝 수락 후에만 발사된다.
+test('E2E: consent 스텝이 동의 배너를 수락해야 이벤트가 발사된다', { timeout: 90000 }, async () => {
+  const base = (steps: string, path = '/consent') => parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 300 }
+scenarios:
+  - id: consent-flow
+    path: "${path}"
+    steps:
+${steps}
+    expect_events: [consent_granted, page_view]
+events:
+  consent_granted:
+    max_fires: 1
+    required: { consent_type: { type: string, enum: [all] } }
+  page_view: { max_fires: 1 }
+`);
+  // 동의 없이: 이벤트 없음 → 누락
+  const noConsent = base('      - { action: wait_ms, ms: 300 }');
+  const out1 = await runAll(noConsent);
+  assert.equal(out1.events.filter((e) => e.name === 'consent_granted').length, 0, '동의 전에는 발사 없음');
+  assert.ok(judge(noConsent, out1.runs, out1.events, out1.decodeErrors).findings.some((f) => f.code === 'E100'));
+
+  // 한국어 휴리스틱 (거부/설정 버튼은 누르지 않음)
+  const ko = base('      - { action: consent }');
+  const out2 = await runAll(ko);
+  assert.deepEqual(judge(ko, out2.runs, out2.events, out2.decodeErrors).findings, []);
+  assert.equal(out2.runs[0]!.steps[0]!.status, 'ok');
+  assert.match(out2.runs[0]!.steps[0]!.detail!, /동의 수락 클릭/);
+
+  // 영어 문구
+  const en = base('      - { action: consent }', '/consent?variant=en');
+  const out3 = await runAll(en);
+  assert.deepEqual(judge(en, out3.runs, out3.events, out3.decodeErrors).findings, []);
+
+  // 휴리스틱에 안 걸리는 문구는 커스텀 selector로
+  const custom = base('      - { action: consent, selector: "[data-testid=cmp-accept-btn]" }', '/consent?variant=custom');
+  const out4 = await runAll(custom);
+  assert.deepEqual(judge(custom, out4.runs, out4.events, out4.decodeErrors).findings, []);
+
+  // 배너 없는 페이지: 기본 optional이라 통과 (skipped), optional:false면 실패
+  const noBanner = parseSpec(`
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 300 }
+scenarios:
+  - id: no-banner
+    path: "/cart"
+    steps: [{ action: consent, timeout_ms: 500 }]
+    expect_events: [cart_view]
+events:
+  cart_view: { max_fires: 1, required: { items: { type: array, min_items: 0 } } }
+`);
+  const out5 = await runAll(noBanner);
+  assert.equal(out5.runs[0]!.steps[0]!.status, 'skipped');
+  assert.deepEqual(judge(noBanner, out5.runs, out5.events, out5.decodeErrors).findings, []);
+
+  const required = base('      - { action: consent, timeout_ms: 500, optional: false }', '/cart');
+  const out6 = await runAll(required);
+  assert.ok(out6.runs[0]!.infraError, 'optional:false인데 배너 없으면 실패');
+});
+
+test('consent 알 수 없는 키·잘못된 값은 설정 오류', () => {
+  const base = (step: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+scenarios: [{ id: s, path: "/", steps: [{ action: consent, ${step} }], expect_events: [] }]
+events: {}
+`;
+  assert.throws(() => parseSpec(base('foo: 1')), /consent 스텝에 알 수 없는 키/);
+  assert.throws(() => parseSpec(base('selector: ""')), /consent.*selector|selector는/);
+  assert.throws(() => parseSpec(base('timeout_ms: -1')), /timeout_ms/);
+  assert.throws(() => parseSpec(base('optional: "yes"')), /optional/);
+});

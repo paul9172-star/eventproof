@@ -91,6 +91,33 @@ if (path === '/cart') {
       navigator.sendBeacon('/g/collect?' + q.toString(), body);
     }
   });
+} else if (path === '/consent') {
+  // CMP 동의 헬퍼 검증용: 동의 전에는 이벤트가 없고, 수락 후에만 발사된다.
+  // ?variant=en 영어 문구, ?variant=custom 휴리스틱에 안 걸리는 문구(selector 지정용)
+  const variant = new URLSearchParams(location.search).get('variant');
+  const labels = variant === 'en'
+    ? { title: 'We use cookies', body: 'We use cookies to improve your experience.', reject: 'Reject all', manage: 'Manage preferences', accept: 'Accept all cookies' }
+    : variant === 'custom'
+      ? { title: '안내', body: '서비스 이용을 위해 아래 버튼을 눌러 주세요.', reject: '닫기', manage: '자세히 보기', accept: '시작하기' }
+      : { title: '쿠키 동의', body: '더 나은 서비스를 위해 쿠키를 사용합니다. 개인정보 처리방침을 확인하세요.', reject: '모두 거부', manage: '쿠키 설정', accept: '모두 동의' };
+  app.innerHTML = `<h1>동의 배너</h1><p data-testid="consent-status">동의 대기 중</p>
+    <div class="cookie-banner" data-testid="consent-banner" role="dialog" aria-label="쿠키 동의">
+      <h2>${labels.title}</h2><p>${labels.body}</p>
+      <button data-testid="consent-reject">${labels.reject}</button>
+      <button data-testid="consent-manage">${labels.manage}</button>
+      <button data-testid="cmp-accept-btn">${labels.accept}</button>
+    </div>`;
+  const done = (state) => {
+    document.querySelector('[data-testid=consent-banner]').remove();
+    document.querySelector('[data-testid=consent-status]').textContent = state;
+  };
+  document.querySelector('[data-testid=cmp-accept-btn]').addEventListener('click', () => {
+    done('동의 완료');
+    track('consent_granted', { consent_type: 'all' });
+    track('page_view', { page: '/consent' });
+  });
+  document.querySelector('[data-testid=consent-reject]').addEventListener('click', () => done('거부 완료'));
+  document.querySelector('[data-testid=consent-manage]').addEventListener('click', () => done('설정 열림'));
 } else if (path === '/delayed-event') {
   // 스마트 웨이트 검증용: SDK 배치 지연처럼 이벤트가 늦게 발사된다 (?delay=ms, 기본 2500)
   app.innerHTML = '<h1>지연 이벤트</h1><p data-testid="delayed-armed">이벤트가 늦게 발사됩니다</p>';

@@ -10,6 +10,7 @@ import { envRefName, validateStorageState } from '../core/spec';
 import { maskPreview, maskUrl } from '../core/mask';
 import { startStubServer, StubServer } from './stub';
 import { detectSessionExpiry, hasAuthContext, intendsLoginScreen } from './session';
+import { runConsentStep } from './consent';
 import { ga4Adapter } from '../adapters/ga4';
 import { amplitudeAdapter, makeCustomAdapter, metaAdapter, mixpanelAdapter } from '../adapters/others';
 
@@ -419,6 +420,10 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
               } else {
                 await page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
               }
+            } else if (step.action === 'consent') {
+              const consent = await runConsentStep(page, step);
+              result.detail = consent.detail;
+              if (!consent.clicked) result.status = 'skipped';
             } else if (step.action === 'assert_text' && step.selector) {
               const text = await page.textContent(step.selector, { timeout: step.timeout_ms ?? 5000 });
               if (!text?.includes(step.text ?? '')) throw new Error(`assert_text 실패: '${step.text}' 없음 (실제: '${text?.slice(0, 80)}')`);

@@ -4,8 +4,9 @@ import { parse as parseYaml } from 'yaml';
 import { ConfigError, Scenario, Spec, Step } from './types';
 
 const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'meta', 'custom'];
-const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text', 'login'];
+const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text', 'login', 'consent'];
 const ENV_REF = /^env:([A-Za-z_][A-Za-z0-9_]*)$/;
+const CONSENT_KEYS = ['action', 'selector', 'text', 'timeout_ms', 'optional'];
 const LOGIN_KEYS = ['action', 'url', 'path', 'username', 'password', 'username_selector', 'password_selector', 'submit_selector', 'success_selector', 'timeout_ms', 'optional'];
 
 /** login 자격증명 env 참조 검증. 평문 값은 오류 메시지에도 포함하지 않는다. */
@@ -32,6 +33,23 @@ function validateLoginStep(st: any, where: string): void {
     }
   }
   if (st.url && st.path) throw new ConfigError(`${where}: login url과 path는 하나만 적으세요`);
+}
+
+function validateConsentStep(st: any, where: string): void {
+  for (const k of Object.keys(st)) {
+    if (!CONSENT_KEYS.includes(k)) throw new ConfigError(`${where}: consent 스텝에 알 수 없는 키 '${k}'가 있습니다 (selector/text/timeout_ms/optional만 사용하세요)`);
+  }
+  for (const field of ['selector', 'text'] as const) {
+    if (st[field] !== undefined && (typeof st[field] !== 'string' || !st[field].trim())) {
+      throw new ConfigError(`${where}.${field}는 비어 있지 않은 문자열이어야 합니다`);
+    }
+  }
+  if (st.timeout_ms !== undefined && (typeof st.timeout_ms !== 'number' || !Number.isFinite(st.timeout_ms) || st.timeout_ms < 0)) {
+    throw new ConfigError(`${where}.timeout_ms는 0 이상의 숫자여야 합니다 (실제: ${st.timeout_ms})`);
+  }
+  if (st.optional !== undefined && typeof st.optional !== 'boolean') {
+    throw new ConfigError(`${where}.optional은 true|false여야 합니다 (실제: ${st.optional})`);
+  }
 }
 
 export function parseSpec(text: string): Spec {
@@ -62,6 +80,7 @@ export function parseSpec(text: string): Spec {
     const steps: Step[] = (s.steps ?? []).map((st: any, j: number) => {
       if (!ACTIONS.includes(st.action)) throw new ConfigError(`scenarios[${i}].steps[${j}].action '${st.action}'은 지원하지 않습니다 (${ACTIONS.join('|')})`);
       if (st.action === 'login') validateLoginStep(st, `scenarios[${i}].steps[${j}]`);
+      if (st.action === 'consent') validateConsentStep(st, `scenarios[${i}].steps[${j}]`);
       return st as Step;
     });
     const expect = (s.expect_events ?? []).map((e: any) =>

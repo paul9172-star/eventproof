@@ -116,6 +116,22 @@ scenarios:
 
 CI에서는 `EVENTPROOF_USERNAME`/`EVENTPROOF_PASSWORD`를 secret으로 주입하세요. 캡차·2FA·소셜 로그인은 자동화하지 않습니다(그 경우 storage_state를 쓰세요).
 
+### CMP 동의 헬퍼 (consent 스텝)
+
+동의 배너를 수락해야 이벤트가 발사되는 사이트는 `consent` 스텝을 시나리오 앞에 넣으세요. 흔한 CMP(OneTrust·Cookiebot·Didomi·Quantcast 등)의 수락 버튼 셀렉터를 먼저 찾고, 없으면 한국어·영어 동의 문구("모두 동의", "Accept all cookies" 등) 휴리스틱으로 찾습니다. 거부·설정 버튼은 누르지 않고, 모든 프레임과 Shadow DOM을 탐색합니다.
+
+```yaml
+steps:
+  - action: consent            # 배너 없으면 기본적으로 통과(optional)
+  # - action: consent
+  #   selector: "[data-testid=cmp-accept-btn]"  # 직접 지정
+  # - action: consent
+  #   text: "시작하기"          # 문구로 지정
+  #   optional: false           # 배너 없으면 실패로 처리
+```
+
+`timeout_ms` 기본값은 3000ms입니다(늦게 뜨는 배너 대기). demo-shop `/consent`(한국어·`?variant=en` 영어·`?variant=custom` 커스텀 문구)에서 동의 전 이벤트 없음/동의 후 발사를 E2E로 검증했습니다.
+
 ## 검출 결과 예시 (실측)
 
 demo-shop에 의도적으로 심은 버그 5종을 각각 다른 코드로 잡습니다.
@@ -248,7 +264,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 ### 남은 한계
 - 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다. `record`로 실제 탐색에서 초안을 만들 수 있지만, 탐색하지 않은 경로는 여전히 검사 범위 밖입니다.
-- GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). Meta Pixel은 지원하지만 그 외 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트(Conversions API 포함)는 범위 밖입니다.
+- GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). Meta Pixel은 지원하지만 그 외 마케팅 픽셀, 모바일 앱, 서버사이드 이벤트(Conversions API 포함)는 범위 밖입니다. CMP는 `consent` 스텝으로 동의 배너 수락을 돕지만, 동의 상태별 이벤트 차등 발사 자체를 판정하지는 않습니다.
 - 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 알려진 SDK 자동 이벤트는 기본 허용 목록으로 `W400`에서 제외하며, 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
 - 캡차·2FA·소셜 로그인은 수행하지 않습니다. 세션 만료 감지는 로그인 화면 휴리스틱이라, 로그인 화면으로 떨어지지 않는 만료(빈 화면·API 401만 반환 등)나 특이한 로그인 UI는 구분 표시 없이 일반 누락(`E100`)으로 보일 수 있습니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.

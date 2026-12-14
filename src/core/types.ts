@@ -70,7 +70,7 @@ export interface EventSpec {
 }
 
 export interface Step {
-  action: 'click' | 'fill' | 'press' | 'select' | 'hover' | 'wait_for' | 'wait_ms' | 'goto' | 'assert_text' | 'login';
+  action: 'click' | 'fill' | 'press' | 'select' | 'hover' | 'wait_for' | 'wait_ms' | 'goto' | 'assert_text' | 'login' | 'consent';
   selector?: string;
   value?: string;
   key?: string;
@@ -87,6 +87,8 @@ export interface Step {
   password_selector?: string;
   submit_selector?: string;
   success_selector?: string;
+  // consent 전용. selector/text가 없으면 흔한 CMP 셀렉터·동의 문구 휴리스틱으로 찾는다.
+  // 배너가 없으면 기본적으로 실패가 아니라 통과한다(optional: false면 실패).
 }
 
 export interface ExpectEvent { name: string; within_ms: number }
