@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { chromium, Browser, Page } from 'playwright-core';
 import {
   Adapter, BlockedStep, CapturedRequest, ConfigError, DecodeError, InfraError,
-  NormalizedEvent, Scenario, ScenarioRun, Spec, StepResult,
+  NormalizedEvent, ReportConfig, Scenario, ScenarioRun, ScreenshotMode, Spec, StepResult,
 } from '../core/types';
 import { envRefName, validateStorageState } from '../core/spec';
 import { maskPreview, maskUrl } from '../core/mask';
@@ -55,27 +55,6 @@ export interface RunOutput {
 }
 
 export { maskPreview } from '../core/mask';
-
-/**
- * M1(route)·M2(hook) 복사본 짝짓기. 같은 요청의 반대쪽 복사본이 windowMs 안에 있으면
- * 중복(true)으로 보고 버린다. ts는 도착 시각이 아니라 페이지가 보낸 시각이어야 한다 —
- * 언로드 비콘의 stash 회수본은 다음 페이지에서 몇 초 뒤 도착하므로, 도착 시각으로
- * 비교하면 짝을 못 찾아 한 번의 발사가 2건(가짜 E300)으로 세어진다.
- * (진짜 더블파이어는 route+hook 쌍이 2세트 오므로 2건으로 남는다)
- */
-export function createCopyPairer(windowMs = 1500) {
-  const pending = new Map<string, number[]>();
-  return (source: 'route' | 'hook', key: string, ts: number): boolean => {
-    const opposite = pending.get(`${source === 'hook' ? 'route' : 'hook'}|${key}`);
-    const i = opposite ? opposite.findIndex((t) => Math.abs(ts - t) <= windowMs) : -1;
-    if (i >= 0) { opposite!.splice(i, 1); return true; }
-    const mine = `${source}|${key}`;
-    const list = pending.get(mine) ?? [];
-    list.push(ts);
-    pending.set(mine, list);
-    return false;
-  };
-}
 
 /**
  * M1(route)과 M2(hook) 복사본 짝짓기용 본문 정규화.
@@ -131,6 +110,7 @@ const UNLOAD_FLUSH_PATH = '/__eventproof_unload_flush';
 export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: string[]; screenshotDir?: string } = {}): Promise<RunOutput> {
   // parseSpec으로 직접 만든 spec도 파일 없음/형식 오류를 설정 오류로 잡는다 (내용은 노출하지 않음)
   if (spec.storage_state) validateStorageState(spec.storage_state);
+  const reportConfig = normalizeReportConfig(spec.report);
   // login 자격증명은 env 참조만. 실행 전에 존재를 확인하고(설정 오류),
   // 값은 오류·리포트에 새지 않게 수집해 둔다 (parseSpec을 거치지 않은 spec도 방어).
   const loginSecrets: string[] = [];
@@ -216,7 +196,8 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       let currentStep = -1;
 
       // M1(route)과 M2(hook)는 같은 요청을 각각 본다. 반대쪽 소스의 동일 요청과 짝지어 한 번만 센다.
-      const isPairedCopy = createCopyPairer();
+      // (진짜 더블파이어는 hook+route 쌍이 2세트 오므로 2건으로 남는다)
+      const unmatched = new Map<string, number>();
       const seenHookIds = new Set<string>();
       const capture = (req: CapturedRequest) => {
         if (requests.length >= spec.capture.max_events) return;
@@ -231,7 +212,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         }
         if (adapter.matches(req)) {
           const key = `${req.method.toUpperCase()}|${req.url}|${canonicalBodyKey(req.body)}`;
-          if ((req.source === 'route' || req.source === 'hook') && isPairedCopy(req.source, key, req.ts)) return;
+          const opposite = `${req.source === 'hook' ? 'route' : 'hook'}|${key}`;
+          if ((unmatched.get(opposite) ?? 0) > 0) { unmatched.set(opposite, unmatched.get(opposite)! - 1); return; }
+          const mine = `${req.source}|${key}`;
+          unmatched.set(mine, (unmatched.get(mine) ?? 0) + 1);
+          setTimeout(() => unmatched.set(mine, Math.max(0, (unmatched.get(mine) ?? 1) - 1)), 1500).unref?.();
         }
         requests.push(req);
         if (!adapter.matches(req)) return;
@@ -302,11 +287,11 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       if (stub) {
         await page.addInitScript((url: string) => { (window as any).__EVENTPROOF_ENDPOINT__ = url; }, stub.url).catch(() => {});
       }
-      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string; t?: number }) => {
+      await page.exposeBinding('__eventproofCapture', (_src, payload: { url: string; method: string; body: string; id?: string }) => {
         const url = new URL(payload.url, spec.base_url).toString();
         capture({
           id: `req_${++reqSeq}`, url, method: payload.method, headers: {},
-          body: payload.body ? Buffer.from(payload.body) : null, ts: payload.t ?? Date.now(),
+          body: payload.body ? Buffer.from(payload.body) : null, ts: Date.now(),
           source: 'hook', hookId: payload.id, scenarioId: scenario.id, stepIndex: currentStep,
         });
       }).catch(() => {});
@@ -319,33 +304,31 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         const markUnloading = () => { unloading = true; };
         window.addEventListener('pagehide', markUnloading);
         window.addEventListener('beforeunload', markUnloading);
-        // t: 페이지가 보낸 시각. 회수본이 늦게 도착해도 route 복사본과 짝지을 수 있게 한다
-        const send = (url: string, method: string, body: string, id: string, t: number) => {
-          try { (window as any).__eventproofCapture({ url, method, body, id, t }); } catch { /* */ }
+        const send = (url: string, method: string, body: string, id: string) => {
+          try { (window as any).__eventproofCapture({ url, method, body, id }); } catch { /* */ }
         };
-        const stash = (url: string, method: string, body: string, id: string, t: number) => {
+        const stash = (url: string, method: string, body: string, id: string) => {
           try {
             const arr = JSON.parse(localStorage.getItem(STASH_KEY) || '[]');
-            arr.push({ url, method, body, id, t });
+            arr.push({ url, method, body, id });
             localStorage.setItem(STASH_KEY, JSON.stringify(arr.slice(-50)));
           } catch { /* 저장 불가 origin이면 즉시본에만 의존 */ }
         };
         const copy = (url: string, method: string, body: string) => {
-          const t = Date.now();
-          const id = `hk_${t}_${++seq}_${Math.random().toString(36).slice(2, 8)}`;
-          if (unloading) stash(url, method, body, id, t); // 언로드 중 binding은 유실될 수 있다
-          send(url, method, body, id, t);
+          const id = `hk_${Date.now()}_${++seq}_${Math.random().toString(36).slice(2, 8)}`;
+          if (unloading) stash(url, method, body, id); // 언로드 중 binding은 유실될 수 있다
+          send(url, method, body, id);
         };
         // 이전 페이지가 stash한 언로드 비콘 회수 (binding 준비될 때까지 재시도)
         try {
           const raw = localStorage.getItem(STASH_KEY);
           if (raw) {
             localStorage.removeItem(STASH_KEY);
-            const items = JSON.parse(raw) as { url: string; method: string; body: string; id: string; t?: number }[];
+            const items = JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
             let tries = 0;
             const flush = () => {
               if (typeof (window as any).__eventproofCapture === 'function') {
-                for (const it of items) send(it.url, it.method, it.body, it.id, it.t ?? Date.now());
+                for (const it of items) send(it.url, it.method, it.body, it.id);
               } else if (++tries < 40) setTimeout(flush, 50);
             };
             flush();
@@ -499,13 +482,13 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
             const raw = localStorage.getItem('__eventproof_beacon_stash');
             if (!raw) return [];
             localStorage.removeItem('__eventproof_beacon_stash');
-            return JSON.parse(raw) as { url: string; method: string; body: string; id: string; t?: number }[];
+            return JSON.parse(raw) as { url: string; method: string; body: string; id: string }[];
           } catch { return []; }
         }).catch(() => []);
         for (const it of items) {
           capture({
             id: `req_${++reqSeq}`, url: new URL(it.url, spec.base_url).toString(), method: it.method, headers: {},
-            body: it.body ? Buffer.from(it.body) : null, ts: it.t ?? Date.now(),
+            body: it.body ? Buffer.from(it.body) : null, ts: Date.now(),
             source: 'hook', hookId: it.id, scenarioId: scenario.id, stepIndex: currentStep,
           });
         }
@@ -552,7 +535,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
           const result: StepResult = { index: i, action: step.action, selector: step.action === 'login' ? step.submit_selector : step.selector, status: 'ok', startedAt: Date.now(), endedAt: 0 };
           try {
             if (step.action === 'click' && step.selector) {
-              const blocked = await detectBlocked(page, step.selector, opts.screenshotDir, scenario.id, i);
+              const blocked = await detectBlocked(page, step.selector, opts.screenshotDir, scenario.id, i, reportConfig);
               if (blocked) {
                 run.blocked.push(blocked);
                 result.status = 'blocked';
@@ -682,7 +665,7 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
 }
 
 const SCREENSHOT_MASK_MARK = 'data-eventproof-screenshot-mask';
-const SCREENSHOT_MASK_CSS = `
+const SCREENSHOT_INPUT_MASK_CSS = `
 input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
   filter: blur(12px) !important;
   color: transparent !important;
@@ -691,13 +674,37 @@ input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
 }
 input::placeholder, textarea::placeholder { color: transparent !important; }
 `;
+// blur-text: 입력 칸 가림에 더해 모든 글자를 흐리게 한다. 요소의 위치·모양(가린 배너 등)은
+// 남지만 이름·주소 같은 일반 글자는 읽을 수 없다. 이미지·영상·캔버스 속 글자도 함께 흐린다.
+const SCREENSHOT_BLUR_TEXT_CSS = `${SCREENSHOT_INPUT_MASK_CSS}
+* {
+  color: transparent !important;
+  caret-color: transparent !important;
+  text-shadow: 0 0 6px rgba(0,0,0,.5) !important;
+}
+img, video, canvas, svg, picture { filter: blur(6px) !important; }
+::placeholder { color: transparent !important; text-shadow: none !important; }
+`;
+
+export function normalizeReportConfig(report: ReportConfig | undefined): ReportConfig {
+  const screenshot = report?.screenshot ?? 'blur-text';
+  if (!['blur-text', 'inputs', 'off'].includes(screenshot)) {
+    throw new ConfigError(`report.screenshot는 blur-text|inputs|off 중 하나여야 합니다 (실제: ${screenshot})`);
+  }
+  const mask = report?.screenshot_mask ?? [];
+  if (!Array.isArray(mask) || mask.some((m) => typeof m !== 'string' || !m.trim())) {
+    throw new ConfigError('report.screenshot_mask는 비어 있지 않은 선택자 문자열 배열이어야 합니다');
+  }
+  return { screenshot, screenshot_mask: mask };
+}
 
 /**
  * 스크린샷 촬영 직전에 모든 프레임·Shadow DOM의 입력 필드 값을 블러/투명 처리한다.
  * filter/color만 바꾸므로 레이아웃과 가려짐 판정에는 영향이 없고, 반환된 함수로 원복한다.
  * 어느 프레임에서든 주입에 실패하면 개인정보가 남을 수 있어 예외를 던진다(호출자는 촬영을 생략).
  */
-export async function applyScreenshotInputMask(page: Page): Promise<() => Promise<void>> {
+export async function applyScreenshotMask(page: Page, mode: Exclude<ScreenshotMode, 'off'> = 'blur-text'): Promise<() => Promise<void>> {
+  const css = mode === 'blur-text' ? SCREENSHOT_BLUR_TEXT_CSS : SCREENSHOT_INPUT_MASK_CSS;
   const frames = page.frames();
   const runInFrames = async (remove: boolean) => {
     const results = await Promise.allSettled(frames.map((frame) => frame.evaluate(({ css, mark, remove: rm }) => {
@@ -719,19 +726,24 @@ export async function applyScreenshotInputMask(page: Page): Promise<() => Promis
       }
       // 스타일이 실제 페인트에 반영된 뒤 촬영하도록 두 프레임 기다린다
       return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    }, { css: SCREENSHOT_MASK_CSS, mark: SCREENSHOT_MASK_MARK, remove })));
+    }, { css, mark: SCREENSHOT_MASK_MARK, remove })));
     return results;
   };
   const applied = await runInFrames(false);
   if (applied.some((r) => r.status === 'rejected')) {
     await runInFrames(true).catch(() => {});
-    throw new Error('스크린샷 입력 필드 마스킹 주입 실패');
+    throw new Error('스크린샷 마스킹 주입 실패');
   }
   return async () => { await runInFrames(true).catch(() => {}); };
 }
 
+/** 입력 칸만 가리는 기존 동작 (report.screenshot: inputs). */
+export async function applyScreenshotInputMask(page: Page): Promise<() => Promise<void>> {
+  return applyScreenshotMask(page, 'inputs');
+}
+
 /** 클릭 전 가려짐 검사: 중심점 elementFromPoint + 9점 샘플로 가려진 비율 추정. force 클릭은 하지 않는다. */
-async function detectBlocked(page: Page, selector: string, screenshotDir: string | undefined, scenarioId: string, stepIndex: number): Promise<BlockedStep | null> {
+async function detectBlocked(page: Page, selector: string, screenshotDir: string | undefined, scenarioId: string, stepIndex: number, report: ReportConfig = { screenshot: 'blur-text', screenshot_mask: [] }): Promise<BlockedStep | null> {
   const el = await page.$(selector);
   if (!el) return null; // 미출현은 click 타임아웃 → INFRA로 처리
   await el.scrollIntoViewIfNeeded().catch(() => {});
@@ -765,8 +777,12 @@ async function detectBlocked(page: Page, selector: string, screenshotDir: string
   let screenshotDataUrl: string | undefined;
   let restoreMask: (() => Promise<void>) | undefined;
   try {
-    restoreMask = await applyScreenshotInputMask(page);
-    const buf = await page.screenshot({ type: 'png' });
+    if (report.screenshot === 'off') throw new Error('스크린샷 촬영 꺼짐 (report.screenshot: off)');
+    restoreMask = await applyScreenshotMask(page, report.screenshot);
+    // screenshot_mask 선택자는 Playwright mask로 덮는다. 선택자가 잘못됐으면 촬영이
+    // 실패해 스크린샷 자체가 생략된다 (fail-closed).
+    const mask = report.screenshot_mask.map((sel) => page.locator(sel));
+    const buf = await page.screenshot({ type: 'png', ...(mask.length ? { mask } : {}) });
     screenshotDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
     if (screenshotDir) {
       fs.mkdirSync(screenshotDir, { recursive: true });

@@ -105,6 +105,15 @@ export interface Scenario {
   tags?: string[];
 }
 
+export type ScreenshotMode = 'blur-text' | 'inputs' | 'off';
+
+export interface ReportConfig {
+  /** E010 스크린샷 개인정보 처리. 기본 blur-text(모든 글자 흐리기), inputs(입력 칸만), off(촬영 안 함) */
+  screenshot: ScreenshotMode;
+  /** 추가로 덮을 요소 선택자 목록 (Playwright screenshot mask) */
+  screenshot_mask: string[];
+}
+
 export interface CustomConfig {
   match: string;
   method?: string;
@@ -140,6 +149,7 @@ export interface Spec {
     coverage: { min: number }; numeric_lenient: boolean; retry_infra: number;
   };
   property_aliases: Record<string, string[]>;
+  report: ReportConfig;
   custom?: CustomConfig;
   scenarios: Scenario[];
   events: Record<string, EventSpec>;

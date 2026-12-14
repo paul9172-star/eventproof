@@ -1,12 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { ConfigError, Scenario, Spec, Step } from './types';
+import { ConfigError, ReportConfig, Scenario, ScreenshotMode, Spec, Step } from './types';
 
 const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'meta', 'custom'];
 const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text', 'login', 'consent'];
 const ENV_REF = /^env:([A-Za-z_][A-Za-z0-9_]*)$/;
 const CONSENT_KEYS = ['action', 'selector', 'text', 'timeout_ms', 'optional'];
+const SCREENSHOT_MODES: ScreenshotMode[] = ['blur-text', 'inputs', 'off'];
+const REPORT_KEYS = ['screenshot', 'screenshot_mask'];
 const LOGIN_KEYS = ['action', 'url', 'path', 'username', 'password', 'username_selector', 'password_selector', 'submit_selector', 'success_selector', 'timeout_ms', 'optional'];
 
 /** login 자격증명 env 참조 검증. 평문 값은 오류 메시지에도 포함하지 않는다. */
@@ -52,6 +54,23 @@ function validateConsentStep(st: any, where: string): void {
   }
 }
 
+function parseReport(raw: any): ReportConfig {
+  if (raw === undefined) return { screenshot: 'blur-text', screenshot_mask: [] };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError('report는 객체여야 합니다 (예: report: { screenshot: blur-text })');
+  for (const k of Object.keys(raw)) {
+    if (!REPORT_KEYS.includes(k)) throw new ConfigError(`report에 알 수 없는 키 '${k}'가 있습니다 (${REPORT_KEYS.join('/')}만 사용하세요)`);
+  }
+  const screenshot = raw.screenshot ?? 'blur-text';
+  if (!SCREENSHOT_MODES.includes(screenshot)) {
+    throw new ConfigError(`report.screenshot는 ${SCREENSHOT_MODES.join('|')} 중 하나여야 합니다 (실제: ${screenshot})`);
+  }
+  const mask = raw.screenshot_mask ?? [];
+  if (!Array.isArray(mask) || mask.some((m: any) => typeof m !== 'string' || !m.trim())) {
+    throw new ConfigError('report.screenshot_mask는 비어 있지 않은 선택자 문자열 배열이어야 합니다');
+  }
+  return { screenshot, screenshot_mask: mask };
+}
+
 export function parseSpec(text: string): Spec {
   let raw: any;
   try { raw = parseYaml(text); } catch (e: any) { throw new ConfigError(`YAML 파싱 실패: ${e.message}`); }
@@ -75,6 +94,7 @@ export function parseSpec(text: string): Spec {
     }
   }
 
+  const report = parseReport(raw.report);
   const scenarios: Scenario[] = raw.scenarios.map((s: any, i: number) => {
     if (!s.id) throw new ConfigError(`scenarios[${i}].id가 필요합니다`);
     const steps: Step[] = (s.steps ?? []).map((st: any, j: number) => {
@@ -145,6 +165,7 @@ export function parseSpec(text: string): Spec {
       retry_infra: raw.policy?.retry_infra ?? 1,
     },
     property_aliases: raw.property_aliases ?? {},
+    report,
     custom: raw.custom,
     scenarios,
     events: raw.events,

@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
 import { chromium } from 'playwright-core';
-import { applyScreenshotInputMask, canonicalBodyKey, createCopyPairer, findChromium, runAll } from '../src/runner/runner';
+import { applyScreenshotInputMask, applyScreenshotMask, canonicalBodyKey, findChromium, runAll } from '../src/runner/runner';
 
 const PORT = 4187;
 let server: ChildProcess;
@@ -183,23 +183,6 @@ events:
 
   // 잘못된 옵션 값은 설정 오류
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
-});
-
-test('createCopyPairer: 늦게 회수된 hook 복사본도 보낸 시각으로 route와 짝짓고, 진짜 더블파이어는 2건', () => {
-  const late = createCopyPairer(1500);
-  assert.equal(late('route', 'k', 1_000), false);
-  // stash 회수본: 다음 페이지에서 5초 뒤 도착하지만 보낸 시각(t)은 route와 같다
-  assert.equal(late('hook', 'k', 1_010), true);
-
-  const twice = createCopyPairer(1500);
-  const kept = [['route', 0], ['hook', 2], ['route', 300], ['hook', 305]]
-    .filter(([src, ts]) => !twice(src as 'route' | 'hook', 'k', ts as number)).length;
-  assert.equal(kept, 2);
-
-  // 창 밖의 반대쪽 복사본은 다른 발사로 본다
-  const apart = createCopyPairer(1500);
-  assert.equal(apart('route', 'k', 0), false);
-  assert.equal(apart('hook', 'k', 5_000), false);
 });
 
 test('canonicalBodyKey: multipart↔urlencoded, JSON 키 순서, GA4 배치 줄 표기 차이를 흡수한다', () => {
@@ -523,6 +506,102 @@ test('스크린샷 입력 필드 블러: 적용·복원, 값과 레이아웃 불
   } finally {
     await browser.close().catch(() => {});
   }
+});
+
+
+// E1: 스크린샷 글자 흐리기 기본값. report.screenshot blur-text(기본)/inputs/off와
+// screenshot_mask 선택자, 잘못된 값은 설정 오류.
+test('report.screenshot: 기본 blur-text, 잘못된 값·마스킹 선택자는 설정 오류', () => {
+  const yaml = (report: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+${report}
+scenarios:
+  - id: s1
+    path: "/"
+    steps: []
+    expect_events: [page_view]
+events:
+  page_view: { max_fires: 1 }
+`;
+  assert.deepEqual(parseSpec(yaml('')).report, { screenshot: 'blur-text', screenshot_mask: [] }, '기본값은 blur-text');
+  assert.deepEqual(
+    parseSpec(yaml('report: { screenshot: inputs, screenshot_mask: [".banner"] }')).report,
+    { screenshot: 'inputs', screenshot_mask: ['.banner'] },
+  );
+  assert.throws(() => parseSpec(yaml('report: { screenshot: blur }')), /report\.screenshot/);
+  assert.throws(() => parseSpec(yaml('report: { screenshot_mask: ".banner" }')), /screenshot_mask/);
+  assert.throws(() => parseSpec(yaml('report: { screenshot_mask: [""] }')), /screenshot_mask/);
+  assert.throws(() => parseSpec(yaml('report: { unknown: 1 }')), /알 수 없는 키/);
+});
+
+test('E2E: blur-text는 일반 글자까지 흐리고, off는 촬영하지 않으며, screenshot_mask가 요소를 덮는다', { timeout: 90000 }, async () => {
+  // blur-text 마스크 자체: 알려진 글자(h1)의 색·그림자와 픽셀이 바뀌고 복원된다
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${PORT}/checkout?bugs=1`);
+    const shotBefore = await page.screenshot({ type: 'png' });
+    const restore = await applyScreenshotMask(page, 'blur-text');
+    const during = await page.evaluate(() => {
+      const h1 = document.querySelector('h1')!;
+      const banner = document.querySelector('.cookie-banner')!;
+      return {
+        color: getComputedStyle(h1).color,
+        shadow: getComputedStyle(h1).textShadow,
+        bannerRect: (() => { const r = banner.getBoundingClientRect(); return [r.width, r.height]; })(),
+      };
+    });
+    assert.equal(during.color, 'rgba(0, 0, 0, 0)', '일반 글자 투명 처리');
+    assert.match(during.shadow, /6px/, '글자 그림자로 흐리기');
+    assert.ok(during.bannerRect[0]! > 0 && during.bannerRect[1]! > 0, '가린 요소의 모양·위치는 남음');
+    const shotDuring = await page.screenshot({ type: 'png' });
+    assert.notDeepEqual(shotDuring, shotBefore, 'blur-text가 스크린샷 픽셀에 반영됨');
+    await restore();
+    const after = await page.evaluate(() => getComputedStyle(document.querySelector('h1')!).color);
+    assert.notEqual(after, 'rgba(0, 0, 0, 0)', '복원 후 글자 색 복귀');
+  } finally {
+    await browser.close().catch(() => {});
+  }
+
+  const blockedYaml = (report: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 400 }
+policy: { undocumented: off }
+${report}
+scenarios:
+  - id: blocked-shot
+    path: "/checkout?bugs=1"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+    expect_events: [purchase]
+events:
+  purchase: { max_fires: 1 }
+`;
+  // off: E010 판정과 covering 설명은 남고 스크린샷만 없다
+  const off = await runAll(parseSpec(blockedYaml('report: { screenshot: off }')));
+  const offBlocked = off.runs[0]!.blocked[0]!;
+  assert.match(offBlocked.covering, /cookie-banner/);
+  assert.equal(offBlocked.screenshotDataUrl, undefined, 'off면 스크린샷 없음');
+  assert.equal(offBlocked.screenshotPath, undefined, 'off면 스크린샷 파일 없음');
+
+  // screenshot_mask: 지정 요소가 덮인 스크린샷이 마스크 없는 것과 다르다
+  const plain = await runAll(parseSpec(blockedYaml('report: { screenshot: inputs }')));
+  const masked = await runAll(parseSpec(blockedYaml('report: { screenshot: inputs, screenshot_mask: [".cookie-banner"] }')));
+  const plainShot = plain.runs[0]!.blocked[0]!.screenshotDataUrl;
+  const maskedShot = masked.runs[0]!.blocked[0]!.screenshotDataUrl;
+  assert.ok(plainShot?.startsWith('data:image/png'), 'inputs 스크린샷 첨부');
+  assert.ok(maskedShot?.startsWith('data:image/png'), '마스킹 스크린샷 첨부');
+  assert.notEqual(maskedShot, plainShot, 'screenshot_mask가 픽셀에 반영됨');
+
+  // 잘못된 마스킹 선택자는 fail-closed: 판정은 남고 스크린샷만 생략된다
+  const bad = await runAll(parseSpec(blockedYaml('report: { screenshot: inputs, screenshot_mask: ["[invalid"] }')));
+  assert.match(bad.runs[0]!.blocked[0]!.covering, /cookie-banner/);
+  assert.equal(bad.runs[0]!.blocked[0]!.screenshotDataUrl, undefined, '마스킹 실패 시 촬영 생략');
 });
 
 // login 헬퍼: 자격증명은 env:NAME 참조만, 평문은 설정 오류. 로그인 후 마이페이지 이벤트 통과.
