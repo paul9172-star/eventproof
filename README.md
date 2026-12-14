@@ -238,7 +238,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 ### 검증 완료 (2026-12-14)
 - **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
-- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
+- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성)·구형 2.7.0 GET `/track/?data=`base64·img 비콘(`img=1`)·verbose(`/decide/` 비매칭). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. 시나리오 종료 시에도 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수하므로 `goto` 스텝 없이 종료만으로 언로드 이벤트를 검사할 수 있습니다(`capture.unload_flush: false`로 끌 수 있음, blocked/infra 시나리오는 생략). M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
 - **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `login` 스텝(env 참조만 허용·평문 거부·값 비노출), demo-shop `/login`→`/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
@@ -248,7 +248,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다. `record`로 실제 탐색에서 초안을 만들 수 있지만, 탐색하지 않은 경로는 여전히 검사 범위 밖입니다.
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
 - 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 알려진 SDK 자동 이벤트는 기본 허용 목록으로 `W400`에서 제외하며, 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다.
-- SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
+- SDK 버전 변화·여전히 미캡처인 기능(예: Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
 - 캡차·2FA·소셜 로그인은 수행하지 않으며, storage_state 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.
 - gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 E200 메시지에 이 가능성을 힌트로 붙입니다. 후속 이벤트 배치 지연은 스마트 웨이트(기본 상한 8초)가 기다리므로 수동 대기 스텝은 필요 없지만, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
 

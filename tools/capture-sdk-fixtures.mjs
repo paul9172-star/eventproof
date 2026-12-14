@@ -12,6 +12,9 @@
  *   curl -s "https://www.googletagmanager.com/gtag/js?id=G-FAKE000000" -o gtag.js
  *   cp node_modules/@amplitude/analytics-browser/lib/scripts/amplitude-min.umd.js amplitude.js
  *   cp node_modules/mixpanel-browser/dist/mixpanel.umd.js mixpanel.js
+ * 구형 Mixpanel(legacy-* 시나리오): npm pack mixpanel-browser@2.7.0 으로 받은
+ * mixpanel.min.js+snippet(MIXPANEL_LIB_URL을 로컬 경로로 치환)을 로컬 서빙해
+ * 기본 GET base64·img:true·verbose:true 세 변형을 같은 방식으로 캡처했다.
  * 실행:
  *   node tools/capture-sdk-fixtures.mjs --sdk-dir /tmp/sdk --out /tmp/captured.json
  * 출력 JSON을 검토(실토큰·개인정보 없음 확인)한 뒤 test/fixtures/sdk-packets.json

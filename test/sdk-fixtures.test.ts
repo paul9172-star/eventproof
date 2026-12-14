@@ -143,3 +143,19 @@ test('실 SDK Mixpanel: people/groups는 비매칭, 슈퍼프로퍼티·그룹�
   assert.equal(evs[0]!.properties.plan, 'pro', 'register 슈퍼프로퍼티는 이벤트 속성');
   assert.deepEqual(evs[0]!.properties.company, ['fake-co'], 'set_group 값은 이벤트 속성으로 실림');
 });
+
+test('실 SDK Mixpanel 구형 2.7.0: GET /track/?data=base64, img 비콘, verbose', () => {
+  for (const id of ['legacy-2.7.0-get-base64', 'legacy-2.7.0-img-beacon', 'legacy-2.7.0-verbose']) {
+    const reqs = requests('mixpanel', id);
+    const decide = reqs.filter((r) => r.url.includes('/decide/'));
+    assert.ok(decide.length > 0 && decide.every((r) => !mixpanelAdapter.matches(r)), `${id}: /decide/ 비매칭`);
+    const evs = decodeAll(mixpanelAdapter, reqs);
+    assert.deepEqual(evs.map((e) => e.name), ['purchase', 'cart_view'], id);
+    assert.equal(evs[0]!.properties.value, 24000, id);
+    assert.equal(evs[0]!.properties.currency, 'KRW', id);
+    assert.equal(evs[0]!.meta.transport, 'query-base64', id);
+    assert.equal(evs[0]!.meta.$lib_version, '2.7.0', id);
+    assert.equal(evs[0]!.meta.distinct_id, 'fake-user-1', id);
+    assert.equal(evs[0]!.properties.token, undefined, id);
+  }
+});

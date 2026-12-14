@@ -189,8 +189,72 @@
               "body": "data=%7B%22event%22%3A%22checkout_completed%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%2Fmixpanel-people-groups.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%221gaepmkzfx41kgza%22%2C%22time%22%3A1797252605.739%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%22f4836160-25c8-41f9-8afd-b96499f2f026%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22plan%22%3A%22pro%22%2C%22company%22%3A%5B%22fake-co%22%5D%2C%22value%22%3A24000%2C%22currency%22%3A%22KRW%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
             }
           ]
+        },
+        {
+          "id": "legacy-2.7.0-get-base64",
+          "note": "구형 mixpanel-browser 2.7.0(npm tarball, mixpanel.min.js+snippet 로컬 서빙) 기본형: GET api.mixpanel.com/track/?data=<base64 JSON>&ip=1&_=ts. /decide/는 비매칭이어야 함",
+          "requests": [
+            {
+              "url": "http://api.mixpanel.com/decide/?verbose=1&version=1&lib=web&token=FAKE_TOKEN_EVENTPROOF_000000000000&distinct_id=fake-user-1&ip=1&_=1797254737873",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJwdXJjaGFzZSIsInByb3BlcnRpZXMiOiB7IiRvcyI6ICJMaW51eCIsIiRicm93c2VyIjogIkNocm9tZSIsIiRjdXJyZW50X3VybCI6ICJodHRwOi8vMTI3LjAuMC4xOjQwNzExL2RlZmF1bHQuaHRtbCIsIiRicm93c2VyX3ZlcnNpb24iOiAxNjAsIiRzY3JlZW5faGVpZ2h0IjogNzIwLCIkc2NyZWVuX3dpZHRoIjogMTI4MCwibXBfbGliIjogIndlYiIsIiRsaWJfdmVyc2lvbiI6ICIyLjcuMCIsImRpc3RpbmN0X2lkIjogImZha2UtdXNlci0xIiwiJGluaXRpYWxfcmVmZXJyZXIiOiAiJGRpcmVjdCIsIiRpbml0aWFsX3JlZmVycmluZ19kb21haW4iOiAiJGRpcmVjdCIsInZhbHVlIjogMjQwMDAsImN1cnJlbmN5IjogIktSVyIsIml0ZW1fY291bnQiOiAyLCJ0b2tlbiI6ICJGQUtFX1RPS0VOX0VWRU5UUFJPT0ZfMDAwMDAwMDAwMDAwIn19&ip=1&_=1797254737876",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJjYXJ0X3ZpZXciLCJwcm9wZXJ0aWVzIjogeyIkb3MiOiAiTGludXgiLCIkYnJvd3NlciI6ICJDaHJvbWUiLCIkY3VycmVudF91cmwiOiAiaHR0cDovLzEyNy4wLjAuMTo0MDcxMS9kZWZhdWx0Lmh0bWwiLCIkYnJvd3Nlcl92ZXJzaW9uIjogMTYwLCIkc2NyZWVuX2hlaWdodCI6IDcyMCwiJHNjcmVlbl93aWR0aCI6IDEyODAsIm1wX2xpYiI6ICJ3ZWIiLCIkbGliX3ZlcnNpb24iOiAiMi43LjAiLCJkaXN0aW5jdF9pZCI6ICJmYWtlLXVzZXItMSIsIiRpbml0aWFsX3JlZmVycmVyIjogIiRkaXJlY3QiLCIkaW5pdGlhbF9yZWZlcnJpbmdfZG9tYWluIjogIiRkaXJlY3QiLCJpdGVtX2NvdW50IjogMSwidG9rZW4iOiAiRkFLRV9UT0tFTl9FVkVOVFBST09GXzAwMDAwMDAwMDAwMCJ9fQ%3D%3D&ip=1&_=1797254737877",
+              "method": "GET",
+              "body": null
+            }
+          ]
+        },
+        {
+          "id": "legacy-2.7.0-img-beacon",
+          "note": "구형 2.7.0 img:true — img 비콘 GET /track/?data=<base64>&img=1&ip=1",
+          "requests": [
+            {
+              "url": "http://api.mixpanel.com/decide/?verbose=1&version=1&lib=web&token=FAKE_TOKEN_EVENTPROOF_000000000000&distinct_id=fake-user-1&img=1&ip=1&_=1797254742011",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJwdXJjaGFzZSIsInByb3BlcnRpZXMiOiB7IiRvcyI6ICJMaW51eCIsIiRicm93c2VyIjogIkNocm9tZSIsIiRjdXJyZW50X3VybCI6ICJodHRwOi8vMTI3LjAuMC4xOjQwNzExL2ltZy5odG1sIiwiJGJyb3dzZXJfdmVyc2lvbiI6IDE2MCwiJHNjcmVlbl9oZWlnaHQiOiA3MjAsIiRzY3JlZW5fd2lkdGgiOiAxMjgwLCJtcF9saWIiOiAid2ViIiwiJGxpYl92ZXJzaW9uIjogIjIuNy4wIiwiZGlzdGluY3RfaWQiOiAiZmFrZS11c2VyLTEiLCIkaW5pdGlhbF9yZWZlcnJlciI6ICIkZGlyZWN0IiwiJGluaXRpYWxfcmVmZXJyaW5nX2RvbWFpbiI6ICIkZGlyZWN0IiwidmFsdWUiOiAyNDAwMCwiY3VycmVuY3kiOiAiS1JXIiwiaXRlbV9jb3VudCI6IDIsInRva2VuIjogIkZBS0VfVE9LRU5fRVZFTlRQUk9PRl8wMDAwMDAwMDAwMDAifX0%3D&img=1&ip=1&_=1797254742013",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJjYXJ0X3ZpZXciLCJwcm9wZXJ0aWVzIjogeyIkb3MiOiAiTGludXgiLCIkYnJvd3NlciI6ICJDaHJvbWUiLCIkY3VycmVudF91cmwiOiAiaHR0cDovLzEyNy4wLjAuMTo0MDcxMS9pbWcuaHRtbCIsIiRicm93c2VyX3ZlcnNpb24iOiAxNjAsIiRzY3JlZW5faGVpZ2h0IjogNzIwLCIkc2NyZWVuX3dpZHRoIjogMTI4MCwibXBfbGliIjogIndlYiIsIiRsaWJfdmVyc2lvbiI6ICIyLjcuMCIsImRpc3RpbmN0X2lkIjogImZha2UtdXNlci0xIiwiJGluaXRpYWxfcmVmZXJyZXIiOiAiJGRpcmVjdCIsIiRpbml0aWFsX3JlZmVycmluZ19kb21haW4iOiAiJGRpcmVjdCIsIml0ZW1fY291bnQiOiAxLCJ0b2tlbiI6ICJGQUtFX1RPS0VOX0VWRU5UUFJPT0ZfMDAwMDAwMDAwMDAwIn19&img=1&ip=1&_=1797254742013",
+              "method": "GET",
+              "body": null
+            }
+          ]
+        },
+        {
+          "id": "legacy-2.7.0-verbose",
+          "note": "구형 2.7.0 verbose:true — GET /track/?data=<base64>&verbose=1&ip=1",
+          "requests": [
+            {
+              "url": "http://api.mixpanel.com/decide/?verbose=1&version=1&lib=web&token=FAKE_TOKEN_EVENTPROOF_000000000000&distinct_id=fake-user-1&ip=1&_=1797254746139",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJwdXJjaGFzZSIsInByb3BlcnRpZXMiOiB7IiRvcyI6ICJMaW51eCIsIiRicm93c2VyIjogIkNocm9tZSIsIiRjdXJyZW50X3VybCI6ICJodHRwOi8vMTI3LjAuMC4xOjQwNzExL3ZlcmJvc2UuaHRtbCIsIiRicm93c2VyX3ZlcnNpb24iOiAxNjAsIiRzY3JlZW5faGVpZ2h0IjogNzIwLCIkc2NyZWVuX3dpZHRoIjogMTI4MCwibXBfbGliIjogIndlYiIsIiRsaWJfdmVyc2lvbiI6ICIyLjcuMCIsImRpc3RpbmN0X2lkIjogImZha2UtdXNlci0xIiwiJGluaXRpYWxfcmVmZXJyZXIiOiAiJGRpcmVjdCIsIiRpbml0aWFsX3JlZmVycmluZ19kb21haW4iOiAiJGRpcmVjdCIsInZhbHVlIjogMjQwMDAsImN1cnJlbmN5IjogIktSVyIsIml0ZW1fY291bnQiOiAyLCJ0b2tlbiI6ICJGQUtFX1RPS0VOX0VWRU5UUFJPT0ZfMDAwMDAwMDAwMDAwIn19&verbose=1&ip=1&_=1797254746142",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "http://api.mixpanel.com/track/?data=eyJldmVudCI6ICJjYXJ0X3ZpZXciLCJwcm9wZXJ0aWVzIjogeyIkb3MiOiAiTGludXgiLCIkYnJvd3NlciI6ICJDaHJvbWUiLCIkY3VycmVudF91cmwiOiAiaHR0cDovLzEyNy4wLjAuMTo0MDcxMS92ZXJib3NlLmh0bWwiLCIkYnJvd3Nlcl92ZXJzaW9uIjogMTYwLCIkc2NyZWVuX2hlaWdodCI6IDcyMCwiJHNjcmVlbl93aWR0aCI6IDEyODAsIm1wX2xpYiI6ICJ3ZWIiLCIkbGliX3ZlcnNpb24iOiAiMi43LjAiLCJkaXN0aW5jdF9pZCI6ICJmYWtlLXVzZXItMSIsIiRpbml0aWFsX3JlZmVycmVyIjogIiRkaXJlY3QiLCIkaW5pdGlhbF9yZWZlcnJpbmdfZG9tYWluIjogIiRkaXJlY3QiLCJpdGVtX2NvdW50IjogMSwidG9rZW4iOiAiRkFLRV9UT0tFTl9FVkVOVFBST09GXzAwMDAwMDAwMDAwMCJ9fQ%3D%3D&verbose=1&ip=1&_=1797254746142",
+              "method": "GET",
+              "body": null
+            }
+          ]
         }
-      ]
+      ],
+      "legacyVersion": "2.7.0 (구형 시나리오 legacy-*)"
     }
   }
 }
