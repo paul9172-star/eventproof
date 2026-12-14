@@ -279,23 +279,58 @@ steps:
 
 ### 검증 완료 (2026-12-14)
 
-- **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 테스트 **85개 통과**(판정 14 · 어댑터 17 · 실 SDK 픽스처 11 · E2E 17 · CI 9 · record 5 · PII 5 · 세션 4 · 스텁 3). 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
-- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성)·구형 2.7.0 GET `/track/?data=`base64·img 비콘(`img=1`)·verbose(`/decide/` 비매칭), Meta Pixel fbevents.js 2.9.447 img 비콘 GET(PageView·Purchase·커스텀)·긴 페이로드 sendBeacon POST multipart 전환(`disableConfigLoading`으로 signals/config 없이 가짜 픽셀 ID 발사). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
-- **외부 실전**: 공개 사이트 **52곳 실측** — GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 70곳을 시도해 접근 불가·로드 실패 18곳은 제외했습니다. 상세: [docs/external-field-test.md](docs/external-field-test.md)
-- **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. 시나리오 종료 시에도 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수하므로 `goto` 스텝 없이 종료만으로 언로드 이벤트를 검사할 수 있습니다(`capture.unload_flush: false`로 끌 수 있음, blocked/infra 시나리오는 생략). M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
-- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `login` 스텝(env 참조만 허용·평문 거부·값 비노출), demo-shop `/login`→`/mypage` E2E 검증. 만료 세션으로 로그인 화면에 떨어지면 `E100`에 "세션 만료 의심"을 구분 표시하고, 원래 로그인 화면 검사·결제 비밀번호 필드 등 오탐 케이스는 제외함을 E2E로 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
-- **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
+| 항목 | 결과 |
+|---|---|
+| **CI·배포** | Actions 셀프 테스트 초록 · PR sticky 코멘트 ✅→❌→✅ 갱신(코멘트 1개 유지) · fork PR은 코멘트만 스킵하고 게이트 유지 · 소비자 저장소 `@v0` 실행 · npm `eventproof@0.1.0` 배포·`npx` 실행 |
+| **테스트 85개** | 판정 14 · 어댑터 17 · 실 SDK 픽스처 11 · E2E 17 · CI 9 · record 5 · PII 5 · 세션 4 · 스텁 3 — 로컬 40회 반복 불일치 0회(CI 러너 flaky율로 일반화 불가) |
+| **실 SDK 패킷 4종** | gtag.js · Amplitude 2.55.0 · Mixpanel 2.87.0/2.7.0 · Meta Pixel 2.9.447 — 공식 SDK + 가짜 ID로 캡처, 벤더 전송 0건 |
+| **공개 사이트 실측** | 52곳 — GA4 패킷 16건 디코딩 100%(이벤트 17건) · DoubleClick 경유 collect 미매칭 발견·수정 · 70곳 시도, 접근 불가·로드 실패 18곳 제외 |
+| **언로드 비콘·M3** | pagehide `sendBeacon` route bypass를 localStorage stash 회수+중복 제거로 잡아 URLSearchParams·Blob 본문 E2E 검증 · `goto` 없이 종료만으로 언로드 이벤트 검사 · M3 스텁 모드 중복 계상 0 |
+| **로그인·PII** | `storage_state`·`login` 스텝 E2E(`/login`→`/mypage`) · 세션 만료 의심 표시 · PII 마스킹을 산출물 전체에 적용(판정은 원본) · 스크린샷 입력값 블러+투명 |
+| **gtag demo** | wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건 |
+
+<details>
+<summary><b>검증 상세</b> — SDK별 캡처 형식과 예외 케이스</summary>
+
+**실 SDK 패킷 픽스처** — 공식 SDK + 가짜 ID, 벤더 전송 0건. 원본 [`test/fixtures/sdk-packets.json`](test/fixtures/sdk-packets.json) · 재캡처 [`tools/capture-sdk-fixtures.mjs`](tools/capture-sdk-fixtures.mjs).
+
+- **gtag.js** — purchase · 배치 · page_view/sign_up · user_properties(`up.`/`upn.`, `uid`는 meta)
+- **Amplitude 2.55.0** — 배치 · Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함) · 그룹(`$groupidentify` 제외)
+- **Mixpanel 2.87.0** — form `data=` JSON(기존 base64 가정 수정) · people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성) · 구형 2.7.0 GET `/track/?data=` base64 · img 비콘(`img=1`) · verbose(`/decide/` 비매칭)
+- **Meta Pixel fbevents.js 2.9.447** — img 비콘 GET(PageView·Purchase·커스텀) · 긴 페이로드 sendBeacon POST multipart 전환(`disableConfigLoading`으로 signals/config 없이 가짜 픽셀 ID 발사)
+
+**외부 실측** — Amplitude·Mixpanel 실전 패킷은 미관찰이고, 택소노미가 없어 판정이 아닌 관찰 수준입니다. 상세: [`docs/external-field-test.md`](docs/external-field-test.md)
+
+**언로드 비콘** — 시나리오가 끝나면 컨텍스트를 닫기 전에 같은 origin 빈 페이지(route 응답, 부작용 이벤트 없음)로 이동해 pagehide 비콘을 발생·회수합니다. `capture.unload_flush: false`로 끌 수 있고, blocked/infra 시나리오에서는 생략합니다. M3는 `capture.mode: stub`.
+
+**로그인·PII** — `storage_state`의 상대경로는 설정 파일이 있는 디렉터리 기준이고, 파일이 없거나 형식이 틀리면 설정 오류로 멈춥니다. `login` 스텝은 `env:` 환경변수 참조만 허용하고 YAML 평문 비밀번호는 거부하며, 자격증명 값은 오류·리포트·이벤트 데이터에 남기지 않습니다. 세션 만료 표시는 원래 로그인 화면을 검사하는 시나리오·결제 비밀번호 필드 같은 오탐 케이스에서 제외함을 E2E로 확인했습니다. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용하고 판정은 원본으로 하며, 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
+
+**gtag demo** — SDK는 실행 시 CDN에서 받아 메모리 캐시합니다(오프라인이면 `EVENTPROOF_GTAG_FILE`). 러너 없이 직접 열지 마세요.
+
+</details>
 
 ### 지원 범위와 동작 방식
 
-EventProof는 웹 브라우저에서 시나리오가 실제로 지나간 경로의 패킷을 택소노미와 대조하는 도구입니다. 아래는 그 범위 안에서 동작하는 방식과, 범위 밖에 두는 영역입니다.
+웹 브라우저에서 시나리오가 실제로 지나간 경로의 패킷만 택소노미와 대조합니다. 그 범위 안에서의 동작과 범위 밖 영역입니다.
 
-- **검사 범위 = 시나리오 커버리지**: 시나리오가 지나간 경로를 검사합니다. `record`로 실제 탐색에서 초안을 만들 수 있고, 탐색하지 않은 경로는 검사 범위 밖입니다.
-- **브라우저 밖 영역**: GA4 커스텀 디멘션 등록 여부는 브라우저 밖의 설정이라 판정 대상이 아닙니다. 마케팅 픽셀은 Meta Pixel을 지원하며, 그 외 마케팅 픽셀·모바일 앱·서버사이드 이벤트(Conversions API 포함)는 지원 범위 밖입니다. CMP는 `consent` 스텝으로 동의 배너 수락을 돕고, 동의 상태별 이벤트 차등 발사 자체는 판정 대상이 아닙니다.
-- **종료 플러시 동작**: 종료 플러시(`capture.unload_flush`, 기본 켜짐)는 페이지를 실제로 떠나므로 SDK의 이탈 이벤트(engagement 등)가 함께 잡힐 수 있습니다. 알려진 SDK 자동 이벤트는 기본 허용 목록으로 `W400`에서 제외하며, 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끄세요. blocked/infra 시나리오에서는 플러시하지 않습니다. `unload_flush: false`는 플러시 이동만 끄는 것으로, 컨텍스트 종료 시 pagehide 비콘이 route 인터셉트에 잡히는 환경에서는 종료 이벤트가 그래도 캡처될 수 있습니다.
-- **SDK 형식 변화 대응**: SDK 버전 변화나 아직 캡처하지 않은 기능(예: Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 조용히 넘기지 않고 `I900`+"신뢰할 수 없음"으로 남깁니다.
-- **인증·개인정보 처리 범위**: 캡차·2FA·소셜 로그인은 자동화 범위 밖이며, 그 경우 `storage_state`를 사용합니다. 세션 만료 감지는 로그인 화면 휴리스틱이라, 로그인 화면으로 떨어지지 않는 만료(빈 화면·API 401만 반환 등)나 특이한 로그인 UI는 구분 표시 없이 일반 누락(`E100`)으로 보일 수 있습니다. PII 마스킹은 패턴 기반으로 동작하므로 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리며 일반 텍스트·이미지 속 개인정보는 마스킹 대상이 아닙니다.
-- **gtag 동작 안내**: gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 E200 메시지에 이 가능성을 힌트로 붙입니다. 후속 이벤트 배치 지연은 스마트 웨이트(기본 상한 8초)가 기다리므로 수동 대기 스텝은 필요 없지만, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
+- **검사 범위 = 시나리오 커버리지** — 시나리오가 지나간 경로만 검사하고, 커버리지·미도달 이벤트 목록을 리포트에 항상 남깁니다.
+- **브라우저 밖 영역** — GA4 커스텀 디멘션 등록 여부·모바일 앱·서버사이드 이벤트(Conversions API 포함)는 판정하지 않습니다. 마케팅 픽셀은 Meta Pixel만 지원합니다.
+- **종료 플러시** — `capture.unload_flush`가 기본 켜짐이라 페이지를 실제로 떠나 SDK 이탈 이벤트(engagement 등)가 함께 잡힐 수 있고, 알려진 자동 이벤트는 `W400` 허용 목록으로 뺍니다(blocked/infra 시나리오는 플러시 안 함).
+- **SDK 형식 변화** — 버전 차이나 미캡처 기능(예: Amplitude receipt 검증)은 조용히 넘기지 않고 `I900`+"신뢰할 수 없음"으로 남깁니다.
+- **인증·개인정보 한계** — 캡차·2FA·소셜 로그인은 범위 밖(`storage_state` 사용), 세션 만료 감지는 로그인 화면 휴리스틱, PII 마스킹은 패턴 기반입니다.
+- **스마트 웨이트 상한** — 후속 이벤트 배치 지연은 기본 상한 8초까지 기다리므로 수동 대기 스텝이 필요 없고, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
+
+<details>
+<summary><b>범위 밖·한계 세부</b> — 위 6줄의 예외와 세부 조건</summary>
+
+- **커버리지** — `record`로 실제 탐색에서 초안을 만들 수 있고, 탐색하지 않은 경로는 검사 범위 밖입니다.
+- **CMP** — `consent` 스텝으로 동의 배너 수락을 돕지만, 동의 상태별 이벤트 차등 발사 자체는 판정 대상이 아닙니다.
+- **종료 플러시** — 자동 이벤트까지 엄격히 보려면 `policy.allow_sdk_auto_events: false`로 끕니다. `unload_flush: false`는 플러시 이동만 끄는 것이라, 컨텍스트 종료 시 pagehide 비콘이 route 인터셉트에 잡히는 환경에서는 종료 이벤트가 그래도 캡처될 수 있습니다.
+- **세션 만료** — 로그인 화면으로 떨어지지 않는 만료(빈 화면·API 401만 반환 등)나 특이한 로그인 UI는 구분 표시 없이 일반 누락(`E100`)으로 보일 수 있습니다.
+- **PII** — 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리며 일반 텍스트·이미지 속 개인정보는 마스킹 대상이 아닙니다.
+- **gtag `items`** — gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 `E200` 메시지에 이 가능성을 힌트로 붙입니다.
+
+</details>
 
 ## 구조
 
