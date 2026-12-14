@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><title>늦은 복사본 재현</title></head>
 <body>
 <h1>늦은 복사본 재현</h1>
-<p data-testid="late-armed">이 페이지를 떠나면 pagehide에서 keepalive fetch가 나갑니다</p>
+<p data-testid="late-armed">이 페이지를 떠나면 beforeunload에서 keepalive fetch가 나갑니다</p>
 <a href="/late-landing">느린 다음 페이지로</a>
 <script>
   // 실제 환경의 binding 유실 흉내: 언로드 중 __eventproofCapture 호출은 버린다.
@@ -14,7 +14,10 @@
   if (typeof origCapture === 'function') {
     window.__eventproofCapture = (...args) => { if (!unloading) return origCapture(...args); };
   }
-  window.addEventListener('pagehide', () => {
+  // beforeunload는 이동을 시작할 때(다음 페이지 응답 전) 발생한다. 그래서 route는 이 fetch를
+  // 즉시 보고, stash는 2.2초 늦게 도착하는 다음 페이지에서야 회수된다.
+  // (pagehide는 다음 문서가 도착한 뒤에 발생해 회수가 바로 뒤따르므로 "늦은" 복사본이 생기지 않는다)
+  window.addEventListener('beforeunload', () => {
     unloading = true;
     const q = new URLSearchParams({ v: '2', tid: 'G-DEMO12345', cid: '123.456', en: 'late_exit' });
     const body = new URLSearchParams({ 'epn.engagement_time_msec': '4200', 'ep.exit_page': '/late-copy' });

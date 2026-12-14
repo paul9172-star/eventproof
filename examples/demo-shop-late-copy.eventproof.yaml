@@ -1,5 +1,5 @@
 # 늦은 복사본 짝짓기 재현용
-# /late-copy를 떠날 때 keepalive fetch는 route(M1)가 즉시 보지만,
+# /late-copy를 떠날 때(beforeunload) keepalive fetch는 route(M1)가 즉시 보지만,
 # hook(M2) 복사본은 binding 유실로 stash에만 남아 느린 다음 페이지에서 회수된다.
 # 같은 발사가 2건(E300)으로 세어지면 안 된다.
 version: 1
