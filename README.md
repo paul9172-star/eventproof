@@ -167,17 +167,23 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 
 어댑터 4종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track/`(form `data=`JSON이 현행 SDK 기본형, 구형 base64·JSON body·query `data=`도 지원), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
 
-## 한계 (정직하게)
+## 검증 완료 / 남은 한계
 
-- **CI·배포 실검증 완료 (2026-12-14)**: 실제 GitHub Actions 셀프 테스트 초록, 실제 PR에서 sticky 코멘트 통과(✅)→결함 주입 시 ❌ 표로 갱신→원복 시 ✅ 재갱신(코멘트 1개 유지), fork PR에서는 코멘트만 스킵되고 게이트 판정 유지, 소비자 저장소에서 `uses: paul9172-star/eventproof@v0` 실행 성공, npm `eventproof@0.1.0` 배포와 `npx eventproof` 실행까지 확인했습니다. 로컬 반복 실행 40회(버그 설정 20회·클린 설정 20회)에서 exit code·검출 건수 불일치 0회였습니다. 다만 이는 로컬 단일 머신·demo-shop 기준 표본이라, CI 러너 환경의 flaky율로 일반화할 수는 없습니다.
-- **실 SDK 패킷 검증 범위 (2026-12-14 캡처)**: 공식 SDK를 로컬로 서빙하고 가짜 측정 ID/토큰으로 발사한 패킷을 route 인터셉트로 차단(벤더 전송 0건)해 캡처한 픽스처([test/fixtures/sdk-packets.json](test/fixtures/sdk-packets.json))로 어댑터를 검증합니다. 검증된 범위: gtag.js(버전 미공개, 캡처일 기준 최신)의 purchase(쿼리)·cart_view/price_check(배치 본문)·page_view/sign_up, @amplitude/analytics-browser 2.55.0의 identify+이벤트 2건 기본 배치(`/2/httpapi`), mixpanel-browser 2.87.0의 identify/purchase/cart_view(비배치·배치, `/track/` form `data=`JSON). 이 과정에서 Mixpanel 현행 기본형이 기존 가정(base64)과 달라 어댑터를 수정했습니다. 다만 SDK 버전이 바뀌거나 캡처하지 않은 기능(예: Amplitude revenue 객체, GA4 user_properties, Mixpanel 구형 클라이언트)에서는 형식이 다를 수 있고, 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다. 재캡처는 [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs) 참고.
-- **외부 실전 측정 (2026-12-14)**: 공개 사이트 70곳을 방문해(정상 방문 52곳, 벤더 전송은 인터셉트로 차단) 실제 GA4 패킷을 캡처했습니다. 이벤트 포함 GA4 `/g/collect` 패킷 16건 전부 디코딩 성공(100%, 이벤트 17건), 이 과정에서 `stats.g.doubleclick.net` 경유 collect 미매칭을 발견해 수정했습니다. Amplitude/Mixpanel 실전 패킷은 관찰되지 않았고, 택소노미가 없어 결함 판정이 아닌 디코딩·관찰 수준입니다. 상세: [docs/external-field-test.md](docs/external-field-test.md)
-- **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
-- **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
-- **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드(`capture.mode: stub`)도 구현해 스텁으로 쏜 이벤트가 M1/M2 복사본과 중복 계상되지 않음을 E2E로 검증했습니다.
-- 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
-- 로그인(`storage_state`) 지원: 설정에 Playwright storage_state 파일 경로를 적으면 컨텍스트에 적용됩니다(상대경로는 설정 파일 기준, 파일 없음/형식 오류는 설정 오류). demo-shop `/mypage`(로그인 쿠키 없으면 `mypage_view` 누락 E100, 있으면 통과)로 E2E 검증했습니다. 단, 로그인 자체를 수행하는 기능은 없고, 만료된 세션은 로그인 화면으로 떨어져 누락으로 보입니다. PII 마스킹은 표시·저장 산출물(HTML·JSON·PR 코멘트·CLI 출력·baseline 파일) 전체에 적용됩니다: 판정은 원본으로 하되, 이메일·한국 전화번호·카드번호(Luhn 통과분)·주민번호 패턴, 토큰/시크릿·사용자 식별 키 이름의 값, URL 쿼리의 민감 파라미터와 userinfo, Authorization/JWT를 `***`로 가립니다. 단 패턴 기반이라 알려지지 않은 형식은 남을 수 있고, 스크린샷 이미지 안에 찍힌 개인정보는 마스킹하지 못합니다.
-- demo-shop은 두 버전입니다: GA4 wire 형식을 흉내 낸 정적 페이지(기본, 버그 5종)와 실제 공식 gtag.js 연동판(`/gtag-checkout`·`/gtag-cart`, [examples/demo-shop-gtag.eventproof.yaml](examples/demo-shop-gtag.eventproof.yaml)). gtag.js 파일은 용량·라이선스·버전 고정 방지를 위해 저장소에 커밋하지 않고, demo-shop 서버가 실행 시점에 공식 CDN에서 받아 메모리에만 캐시해 로컬 서빙합니다(오프라인이면 `EVENTPROOF_GTAG_FILE`로 로컬 파일 지정, 못 받으면 해당 E2E는 skip). 측정 ID는 가짜(`G-FAKE000000`)이고 collect 요청은 러너 route 인터셉트가 가로채 벤더 전송 0건입니다. 단 러너 없이 gtag 페이지를 브라우저로 직접 열면 가짜 ID로 실제 벤더에 요청이 나갈 수 있으니 EventProof 시나리오로만 실행하세요. 실제 SDK에서도 버그 5종이 같은 코드(E010/E200/E201/E300/W400)로 검출되고 버그를 끄면 0건임을 E2E로 검증했습니다. 이 과정에서 gtag가 비이커머스 이벤트(`cart_view`)의 `items`를 버려 `view_cart`로 바꿨고, 후속 이벤트 배치 전송 지연 때문에 시나리오에 대기 스텝이 필요합니다.
+### 검증 완료 (2026-12-14)
+- **CI·배포**: Actions 셀프 테스트 초록, 실제 PR sticky 코멘트 ✅→❌→✅ 갱신(1개 유지), fork PR 코멘트 스킵+게이트 유지, 소비자 저장소 `@v0` 실행, npm `eventproof@0.1.0` 배포·`npx` 실행. 로컬 반복 40회 불일치 0회(CI 러너 flaky율로 일반화 불가).
+- **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up, Amplitude 2.55.0 배치, Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
+- **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
+- **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
+- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로.
+- **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
+
+### 남은 한계
+- 시나리오 커버리지가 곧 검사 커버리지: 지나가지 않은 경로는 검사하지 않습니다.
+- GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
+- 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수 불가 — 언로드 이벤트는 `goto` 스텝으로 떠나며 검사하세요.
+- SDK 버전 변화·미캡처 기능(Amplitude revenue, GA4 user_properties 등)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
+- 로그인을 수행하지는 않으며 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식과 스크린샷 속 개인정보는 남을 수 있습니다.
+- gtag는 비이커머스 이벤트의 `items`를 버리고(`view_cart` 사용), 후속 이벤트 배치 지연으로 대기 스텝이 필요합니다.
 
 ## 라이선스
 
