@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { spawn, ChildProcess } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
@@ -113,4 +115,74 @@ events:
   }
   assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
   assert.equal(exitCodeFor(spec, findings, runs), 0);
+});
+
+// storage_state: 로그인 쿠키가 있어야 mypage_view가 나가는 demo-shop /mypage로 검증.
+// 상대경로는 설정 파일 디렉터리 기준, 파일 내용은 오류·리포트에 남기지 않는다.
+test('E2E: storage_state 없으면 mypage_view 누락(E100), 있으면 통과', { timeout: 60000 }, async () => {
+  const yaml = (extra: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+${extra}
+policy: { undocumented: off }
+scenarios:
+  - id: mypage
+    path: "/mypage"
+    steps: [{ action: wait_ms, ms: 300 }]
+    expect_events: [mypage_view]
+events:
+  mypage_view:
+    max_fires: 1
+    required: { member_tier: { type: string, enum: [gold, silver] } }
+`;
+  // 없음: 로그인 필요 화면이라 이벤트 누락
+  const anon = parseSpec(yaml(''));
+  const anonOut = await runAll(anon);
+  const anonFindings = judge(anon, anonOut.runs, anonOut.events, anonOut.decodeErrors).findings;
+  assert.deepEqual(anonFindings.map((f) => f.code), ['E100'], JSON.stringify(anonFindings, null, 2));
+
+  // 있음: 설정 파일 옆 auth.json을 상대경로로 지정
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventproof-auth-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'auth.json'), JSON.stringify({
+      cookies: [{
+        name: 'demo_session', value: 'test-secret-value', domain: '127.0.0.1', path: '/',
+        expires: -1, httpOnly: false, secure: false, sameSite: 'Lax',
+      }],
+      origins: [],
+    }));
+    const cfg = path.join(dir, 'eventproof.yaml');
+    fs.writeFileSync(cfg, yaml('storage_state: ./auth.json'));
+    const spec = loadSpec(cfg);
+    assert.equal(spec.storage_state, path.join(dir, 'auth.json'), '설정 파일 기준 상대경로 해석');
+    const out = await runAll(spec);
+    const findings = judge(spec, out.runs, out.events, out.decodeErrors).findings;
+    assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+    assert.equal(exitCodeFor(spec, findings, out.runs), 0);
+    assert.equal(JSON.stringify(out.events).includes('test-secret-value'), false, '쿠키 값이 이벤트/리포트 데이터에 새면 안 됨');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('storage_state 파일 없음/형식 오류는 설정 오류, 내용 비노출', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventproof-auth-'));
+  try {
+    const cfg = path.join(dir, 'eventproof.yaml');
+    const base = (p: string) => `version: 1\nbase_url: "http://127.0.0.1:${PORT}"\nprovider: ga4\nstorage_state: ${p}\nscenarios: [{ id: s, path: "/", steps: [], expect_events: [] }]\nevents: {}\n`;
+    fs.writeFileSync(cfg, base('./missing.json'));
+    assert.throws(() => loadSpec(cfg), /storage_state 파일을 찾을 수 없습니다/);
+    fs.writeFileSync(path.join(dir, 'bad.json'), 'not-json-secret');
+    fs.writeFileSync(cfg, base('./bad.json'));
+    assert.throws(() => loadSpec(cfg), (e: any) => /올바른 JSON이 아닙니다/.test(e.message) && !e.message.includes('not-json-secret'));
+    fs.writeFileSync(path.join(dir, 'shape.json'), JSON.stringify({ cookies: 'nope-secret' }));
+    fs.writeFileSync(cfg, base('./shape.json'));
+    assert.throws(() => loadSpec(cfg), (e: any) => /형식이 올바르지 않습니다/.test(e.message) && !e.message.includes('nope-secret'));
+    fs.writeFileSync(cfg, base('123'));
+    assert.throws(() => loadSpec(cfg), /storage_state는 .*문자열/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

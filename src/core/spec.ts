@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { ConfigError, Scenario, Spec, Step } from './types';
 
@@ -17,6 +18,9 @@ export function parseSpec(text: string): Spec {
   if (raw.provider === 'custom' && !raw.custom?.match) throw new ConfigError('provider: custom에는 custom.match가 필요합니다');
   const captureMode = raw.capture?.mode ?? 'intercept';
   if (!['intercept', 'hook', 'stub'].includes(captureMode)) throw new ConfigError(`capture.mode는 intercept|hook|stub 중 하나여야 합니다 (실제: ${captureMode})`);
+  if (raw.storage_state !== undefined && (typeof raw.storage_state !== 'string' || !raw.storage_state.trim())) {
+    throw new ConfigError('storage_state는 Playwright storage_state JSON 파일 경로(문자열)여야 합니다');
+  }
   if (raw.endpoint_override && raw.endpoint_override !== 'auto') {
     let u: URL;
     try { u = new URL(raw.endpoint_override); } catch { throw new ConfigError(`endpoint_override가 URL이 아닙니다: ${raw.endpoint_override}`); }
@@ -54,6 +58,7 @@ export function parseSpec(text: string): Spec {
     timezone: raw.timezone ?? 'Asia/Seoul',
     measurement_ids: raw.measurement_ids,
     endpoint_override: raw.endpoint_override ?? null,
+    storage_state: raw.storage_state ?? undefined,
     capture: {
       mode: raw.capture?.mode ?? 'intercept',
       flush_timeout_ms: raw.capture?.flush_timeout_ms ?? 3000,
@@ -75,7 +80,32 @@ export function parseSpec(text: string): Spec {
   };
 }
 
+/**
+ * storage_state 파일 검증. 파일은 세션 쿠키 등 자격증명을 담으므로
+ * 오류 메시지·로그에 파일 내용을 절대 포함하지 않는다 (경로와 사유만).
+ */
+export function validateStorageState(file: string): void {
+  if (!fs.existsSync(file)) {
+    throw new ConfigError(`storage_state 파일을 찾을 수 없습니다: ${file} (Playwright context.storageState()로 저장한 JSON 경로를 확인하세요)`);
+  }
+  let parsed: any;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch { throw new ConfigError(`storage_state 파일이 올바른 JSON이 아닙니다: ${file}`); }
+  const badCookies = parsed?.cookies !== undefined && !Array.isArray(parsed.cookies);
+  const badOrigins = parsed?.origins !== undefined && !Array.isArray(parsed.origins);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || badCookies || badOrigins
+    || (parsed.cookies === undefined && parsed.origins === undefined)) {
+    throw new ConfigError(`storage_state 형식이 올바르지 않습니다: ${file} (cookies/origins 배열을 가진 Playwright storage_state JSON이어야 합니다)`);
+  }
+}
+
 export function loadSpec(file: string): Spec {
   if (!fs.existsSync(file)) throw new ConfigError(`설정 파일을 찾을 수 없습니다: ${file}`);
-  return parseSpec(fs.readFileSync(file, 'utf8'));
+  const spec = parseSpec(fs.readFileSync(file, 'utf8'));
+  if (spec.storage_state) {
+    // 상대경로는 CWD가 아니라 설정 파일이 있는 디렉터리 기준으로 해석한다
+    spec.storage_state = path.resolve(path.dirname(path.resolve(file)), spec.storage_state);
+    validateStorageState(spec.storage_state);
+  }
+  return spec;
 }

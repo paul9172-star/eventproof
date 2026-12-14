@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + 실 SDK 픽스처 + E2E 45개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 47개
 ```
 
 설치 없이 바로 쓰려면 `npx eventproof run --config .eventproof.yaml` (npm `eventproof@0.1.0`).
@@ -37,6 +37,16 @@ endpoint_override: "http://127.0.0.1:8787"   # 생략하면 자동 포트
 ```
 
 테스트 환경 SDK 설정에서 엔드포인트를 스텁 주소로 바꾸세요: GA4 `transport_url`, Amplitude `serverUrl`, Mixpanel `api_host`. 자동 포트를 쓰면 러너가 페이지에 `window.__EVENTPROOF_ENDPOINT__`로 주소를 노출합니다. 스텁으로 간 요청은 스텁(wire)이 정본이며, 같은 요청의 M1/M2 복사본은 중복 계상하지 않습니다. 벤더 주소로 나간 요청은 기존대로 M1이 가로챕니다.
+
+## 로그인 상태 (storage_state)
+
+로그인 뒤에만 보이는 화면·이벤트는 Playwright `storage_state` 파일로 검사합니다. 한 번 로그인한 컨텍스트에서 `context.storageState({ path: 'auth.json' })`로 저장한 뒤 설정에 경로를 적으면, 모든 시나리오 컨텍스트에 적용됩니다. 상대경로는 설정 파일이 있는 디렉터리 기준입니다.
+
+```yaml
+storage_state: ./auth.json
+```
+
+파일이 없거나 형식이 틀리면 설정 오류(exit 2)로 멈춥니다. `auth.json`은 세션 쿠키 등 자격증명이므로 저장소에 커밋하지 마세요(CI에서는 secret으로 주입). EventProof는 파일 내용을 로그·리포트에 남기지 않습니다.
 
 ## 검출 결과 예시 (실측)
 
@@ -166,7 +176,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
 - **언로드 비콘 실측 검증 완료 (2026-12-14)**: Chromium pagehide `sendBeacon`은 M1 route 인터셉트와 `page.on('request')`를 모두 우회해 서버로 직행하고(route bypass 재현), 언로드 중 M2 binding 호출도 유실됨을 확인했습니다. 그래서 언로드 시점 복사본을 localStorage stash에 동기 저장해 다음 페이지 로드/러너 수확으로 회수하고, 고유 ID로 즉시본과 중복 제거합니다. URLSearchParams·Blob(gtag 방식) 본문 모두 E2E로 검증했습니다. 단, 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수할 다음 페이지가 없어 잡지 못하므로, 언로드 이벤트는 `goto` 스텝으로 페이지를 떠나며 검사하세요. M3 스텁 서버 모드(`capture.mode: stub`)도 구현해 스텁으로 쏜 이벤트가 M1/M2 복사본과 중복 계상되지 않음을 E2E로 검증했습니다.
 - 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
-- 로그인(`storage_state`), PII 마스킹은 패킷 미리보기의 기본 키 마스킹만 구현했습니다.
+- 로그인(`storage_state`) 지원: 설정에 Playwright storage_state 파일 경로를 적으면 컨텍스트에 적용됩니다(상대경로는 설정 파일 기준, 파일 없음/형식 오류는 설정 오류). demo-shop `/mypage`(로그인 쿠키 없으면 `mypage_view` 누락 E100, 있으면 통과)로 E2E 검증했습니다. 단, 로그인 자체를 수행하는 기능은 없고, 만료된 세션은 로그인 화면으로 떨어져 누락으로 보입니다. PII 마스킹은 패킷 미리보기의 기본 키 마스킹만 구현했습니다.
 - demo-shop은 GA4 wire 형식을 흉내 낸 정적 페이지입니다. 실제 SDK 연동 데모가 아닙니다.
 
 ## 라이선스

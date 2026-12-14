@@ -3,9 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { chromium, Browser, Page } from 'playwright-core';
 import {
-  Adapter, BlockedStep, CapturedRequest, DecodeError, InfraError,
+  Adapter, BlockedStep, CapturedRequest, ConfigError, DecodeError, InfraError,
   NormalizedEvent, Scenario, ScenarioRun, Spec, StepResult,
 } from '../core/types';
+import { validateStorageState } from '../core/spec';
 import { startStubServer, StubServer } from './stub';
 import { ga4Adapter } from '../adapters/ga4';
 import { amplitudeAdapter, makeCustomAdapter, mixpanelAdapter } from '../adapters/others';
@@ -57,6 +58,8 @@ export function maskPreview(s: string): string {
 }
 
 export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: string[]; screenshotDir?: string } = {}): Promise<RunOutput> {
+  // parseSpec으로 직접 만든 spec도 파일 없음/형식 오류를 설정 오류로 잡는다 (내용은 노출하지 않음)
+  if (spec.storage_state) validateStorageState(spec.storage_state);
   const adapter = adapterFor(spec);
   let browser: Browser;
   try {
@@ -99,9 +102,16 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
   try {
     for (const scenario of scenarios) {
       const run: ScenarioRun = { id: scenario.id, spec: scenario, startedAt: Date.now(), endedAt: 0, steps: [], blocked: [] };
-      const context = await browser.newContext({
-        viewport: spec.viewport, locale: spec.locale, timezoneId: spec.timezone,
-      });
+      let context;
+      try {
+        context = await browser.newContext({
+          viewport: spec.viewport, locale: spec.locale, timezoneId: spec.timezone,
+          // 로그인 상태 주입. 파일 내용은 자격증명이므로 오류에도 포함하지 않는다
+          ...(spec.storage_state ? { storageState: spec.storage_state } : {}),
+        });
+      } catch {
+        throw new ConfigError(`storage_state를 브라우저 컨텍스트에 적용하지 못했습니다: ${spec.storage_state} (쿠키 도메인·만료 등 형식을 확인하세요)`);
+      }
       const page = await context.newPage();
       let currentStep = -1;
 

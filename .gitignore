@@ -4,3 +4,7 @@ dist-test/
 eventproof-artifacts/
 eventproof-report.html
 eventproof-result.json
+
+# 로그인 자격증명 (storage_state) — 커밋 금지
+auth.json
+*storage-state*.json
