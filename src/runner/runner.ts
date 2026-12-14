@@ -53,6 +53,9 @@ export interface RunOutput {
 
 export { maskPreview } from '../core/mask';
 
+/** 종료 시 언로드 플러시용 예약 경로. route가 빈 HTML로 응답하므로 서버·앱 스크립트를 거치지 않는다 */
+const UNLOAD_FLUSH_PATH = '/__eventproof_unload_flush';
+
 export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: string[]; screenshotDir?: string } = {}): Promise<RunOutput> {
   // parseSpec으로 직접 만든 spec도 파일 없음/형식 오류를 설정 오류로 잡는다 (내용은 노출하지 않음)
   if (spec.storage_state) validateStorageState(spec.storage_state);
@@ -196,6 +199,14 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
       // 단 스텁 origin행은 통과시켜 M3가 받게 한다 (capture에서 중복 제거).
       await context.route('**/*', async (route) => {
         const r = route.request();
+        // 언로드 플러시 빈 페이지: 같은 origin(localStorage stash 회수 가능)이되
+        // 서버·앱 스크립트를 거치지 않아 page_view 같은 부작용 이벤트가 생기지 않는다.
+        try {
+          if (new URL(r.url()).pathname === UNLOAD_FLUSH_PATH) {
+            await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>eventproof</title>' }).catch(() => {});
+            return;
+          }
+        } catch { /* */ }
         const probe: CapturedRequest = {
           id: `req_${++reqSeq}`, url: r.url(), method: r.method(),
           headers: r.headers(), body: r.postDataBuffer(), ts: Date.now(),
@@ -324,6 +335,31 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
         }
       };
 
+      // 종료 시 언로드 플러시: 컨텍스트를 그냥 닫으면 pagehide 비콘의 stash를
+      // 회수할 다음 페이지가 없어 유실된다. 닫기 전에 같은 origin 빈 페이지로
+      // 이동해 pagehide를 발생시키고, 빈 페이지에서 stash를 회수한 뒤 판정한다.
+      // capture.unload_flush: false로 끌 수 있다. blocked/infra 시나리오는
+      // 스마트 웨이트와 마찬가지로 생략한다(실패 상태의 이탈 이벤트로 판정을 흐리지 않음).
+      const flushUnload = async () => {
+        if (!spec.capture.unload_flush || run.blocked.length > 0 || run.infraError) return;
+        let target: string;
+        try {
+          const cur = new URL(page.url());
+          if (cur.protocol !== 'http:' && cur.protocol !== 'https:') return;
+          if (cur.pathname === UNLOAD_FLUSH_PATH) return;
+          target = cur.origin + UNLOAD_FLUSH_PATH;
+        } catch { return; }
+        const dismiss = (d: { dismiss: () => Promise<void> }) => { d.dismiss().catch(() => {}); };
+        page.on('dialog', dismiss);
+        try {
+          await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 5000 }).catch(() => {});
+          await page.waitForTimeout(200);
+          await harvestStash();
+        } finally {
+          page.off('dialog', dismiss);
+        }
+      };
+
       try {
         const url = spec.base_url + scenario.path;
         const resp = await page.goto(url, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch((e: any) => {
@@ -420,12 +456,18 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
               mine.filter((e) => e.name === exp.name).length >= (spec.events[exp.name]?.min_fires ?? 1));
             const lastEventAt = mine.reduce((m, e) => Math.max(m, e.ts), 0);
             if (satisfied && Date.now() - stepsEndedAt >= settleMs && Date.now() - lastEventAt >= QUIET_MS) break;
+            // 기대 이벤트가 언로드 비콘뿐이면 상한까지 기다려도 오지 않는다.
+            // 알려진 SDK 배치 주기(settle)를 넘기고 조용하면 플러시로 넘어간다.
+            // custom은 배치 주기를 모르므로 상한까지 기다리는 기존 동작 유지.
+            if (!satisfied && spec.capture.unload_flush && spec.provider !== 'custom'
+              && Date.now() - stepsEndedAt >= settleMs && Date.now() - lastEventAt >= QUIET_MS) break;
             await page.waitForTimeout(Math.min(100, Math.max(0, deadline - Date.now())));
             await harvestStash();
           }
         }
         await page.waitForTimeout(200);
         await harvestStash();
+        await flushUnload(); // 종료 pagehide 비콘 발생·회수 (컨텍스트 닫기 전)
       } catch (e: any) {
         run.infraError = e instanceof InfraError ? e.message : `실행 실패: ${e.message.split('\n')[0]}`;
       } finally {

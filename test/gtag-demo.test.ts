@@ -77,6 +77,8 @@ events:
   view_cart:
     max_fires: 1
     required: { items: { type: array, min_items: 0 } }
+  # gtag 자동 이벤트: 종료 플러시(pagehide) 때 발사된다
+  user_engagement: { severity: info, min_fires: 0, max_fires: 5 }
 `);
   const { runs, events, decodeErrors } = await runAll(spec);
   const { findings } = judge(spec, runs, events, decodeErrors);

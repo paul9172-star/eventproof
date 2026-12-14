@@ -118,6 +118,62 @@ events:
   assert.equal(exitCodeFor(spec, findings, runs), 0);
 });
 
+// 종료 플러시: goto 스텝 없이 시나리오가 끝나도, 컨텍스트를 닫기 전에 같은 origin
+// 빈 페이지로 이동해 pagehide 비콘을 발생시키고 stash에서 회수한다.
+// 빈 페이지는 route가 응답하므로 page_view 등 부작용 이벤트가 없어야 하고,
+// capture.unload_flush: false면 기존처럼 종료 비콘은 잡히지 않는다.
+test('E2E: goto 없이 종료만으로 언로드 비콘을 회수한다 (unload_flush opt-out 포함)', { timeout: 60000 }, async () => {
+  const yaml = (capture: string) => `
+version: 1
+base_url: "http://127.0.0.1:${PORT}"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+capture: { settle_ms: 400, flush_timeout_ms: 3000${capture} }
+policy: { undocumented: off }
+scenarios:
+  - id: unload-end-params
+    path: "/unload-beacon"
+    steps:
+      - { action: wait_for, selector: "[data-testid=beacon-armed]" }
+    expect_events: [session_end]
+  - id: unload-end-blob
+    path: "/unload-beacon?blob=1"
+    steps:
+      - { action: wait_for, selector: "[data-testid=beacon-armed]" }
+    expect_events: [session_end]
+events:
+  session_end:
+    max_fires: 1
+    required:
+      engagement_time_msec: { type: number, min: 0 }
+      exit_page: { type: string, non_empty: true }
+`;
+  const spec = parseSpec(yaml(''));
+  const { runs, events, decodeErrors, requests } = await runAll(spec);
+  const { findings } = judge(spec, runs, events, decodeErrors);
+  for (const id of ['unload-end-params', 'unload-end-blob']) {
+    const got = events.filter((e) => e.scenarioId === id && e.name === 'session_end');
+    assert.equal(got.length, 1, `${id}: 종료 플러시로 session_end 정확히 1건`);
+    assert.equal(got[0]!.properties.engagement_time_msec, 4200);
+    const reqs = requests.filter((r) => r.scenarioId === id && r.url.includes('en=session_end'));
+    assert.deepEqual(reqs.map((r) => r.source), ['hook'], `${id}: hook 소스 1건`);
+  }
+  // 빈 페이지 이동이 page_view/product_list_view 같은 부작용 이벤트를 만들면 안 된다
+  assert.deepEqual(events.filter((e) => e.name !== 'session_end'), [], '종료 플러시 부작용 이벤트 없음');
+  assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+  assert.equal(exitCodeFor(spec, findings, runs), 0);
+
+  // opt-out: unload_flush: false면 종료 비콘은 회수되지 않아 E100
+  const offSpec = parseSpec(yaml(', unload_flush: false'));
+  const off = await runAll(offSpec);
+  assert.equal(off.events.filter((e) => e.name === 'session_end').length, 0, 'opt-out 시 session_end 없음');
+  const offFindings = judge(offSpec, off.runs, off.events, off.decodeErrors).findings;
+  assert.deepEqual(offFindings.map((f) => f.code), ['E100', 'E100'], JSON.stringify(offFindings, null, 2));
+
+  // 잘못된 옵션 값은 설정 오류
+  assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
+});
+
 // storage_state: 로그인 쿠키가 있어야 mypage_view가 나가는 demo-shop /mypage로 검증.
 // 상대경로는 설정 파일 디렉터리 기준, 파일 내용은 오류·리포트에 남기지 않는다.
 test('E2E: storage_state 없으면 mypage_view 누락(E100), 있으면 통과', { timeout: 60000 }, async () => {

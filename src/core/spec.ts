@@ -89,6 +89,10 @@ export function parseSpec(text: string): Spec {
   if (settleMs !== undefined && (typeof settleMs !== 'number' || !Number.isFinite(settleMs) || settleMs < 0)) {
     throw new ConfigError(`capture.settle_ms는 0 이상의 숫자여야 합니다 (실제: ${settleMs})`);
   }
+  const unloadFlush = raw.capture?.unload_flush ?? true;
+  if (typeof unloadFlush !== 'boolean') {
+    throw new ConfigError(`capture.unload_flush는 true|false여야 합니다 (실제: ${unloadFlush})`);
+  }
   const vp = raw.viewport ?? {};
   return {
     version: 1,
@@ -104,6 +108,7 @@ export function parseSpec(text: string): Spec {
       mode: raw.capture?.mode ?? 'intercept',
       flush_timeout_ms: flushTimeout,
       settle_ms: settleMs,
+      unload_flush: unloadFlush,
       ignore: raw.capture?.ignore ?? ['**/googletagmanager.com/**'],
       dedupe_identical: raw.capture?.dedupe_identical ?? false,
       max_events: raw.capture?.max_events ?? 500,

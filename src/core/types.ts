@@ -125,7 +125,12 @@ export interface Spec {
   endpoint_override?: string | null;
   /** Playwright storage_state 파일 경로 (loadSpec에서 설정 파일 기준 절대경로로 해석). 자격증명이므로 내용을 로그·리포트에 남기지 않는다 */
   storage_state?: string;
-  capture: { mode: 'intercept' | 'hook' | 'stub'; flush_timeout_ms: number; settle_ms?: number; ignore: string[]; dedupe_identical: boolean; max_events: number };
+  capture: {
+    mode: 'intercept' | 'hook' | 'stub'; flush_timeout_ms: number; settle_ms?: number;
+    /** 시나리오 종료 시 빈 페이지로 이동해 pagehide 비콘을 발생·회수한다 (기본 true). false면 끈다 */
+    unload_flush: boolean;
+    ignore: string[]; dedupe_identical: boolean; max_events: number;
+  };
   policy: { fail_on: 'error' | 'warning' | 'never'; undocumented: 'off' | 'warn' | 'error'; coverage: { min: number }; numeric_lenient: boolean; retry_infra: number };
   property_aliases: Record<string, string[]>;
   custom?: CustomConfig;
