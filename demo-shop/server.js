@@ -6,6 +6,7 @@ const path = require('node:path');
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
 const html = fs.readFileSync(path.join(__dirname, 'index.html'));
 const gtagHtml = fs.readFileSync(path.join(__dirname, 'gtag.html'));
+const lateCopyHtml = fs.readFileSync(path.join(__dirname, 'late-copy.html'));
 
 // 실제 공식 gtag.js는 저장소에 커밋하지 않는다(용량·라이선스·버전 고정 방지).
 // /gtag.js 요청 시점에 공식 CDN에서 받아 메모리에만 캐시해 로컬로 서빙한다.
@@ -41,7 +42,16 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  const body = url.pathname.startsWith('/gtag-') ? gtagHtml : html;
+  if (url.pathname === '/late-landing') {
+    // 늦은 복사본 재현용: 응답을 2.2초 늦춰 이전 페이지의 stash 회수가
+    // route 복사본보다 확실히 늦게 일어나게 한다.
+    await new Promise((r) => setTimeout(r, 2200));
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html lang="ko"><body><p data-testid="late-landed">도착</p></body></html>');
+    return;
+  }
+  const body = url.pathname === '/late-copy' ? lateCopyHtml
+    : url.pathname.startsWith('/gtag-') ? gtagHtml : html;
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(body);
 });

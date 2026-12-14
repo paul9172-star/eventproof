@@ -185,6 +185,25 @@ events:
   assert.throws(() => parseSpec(yaml(', unload_flush: "false"')), /unload_flush/);
 });
 
+// 늦은 복사본 짝짓기: pagehide keepalive fetch는 route(M1)가 즉시 보지만,
+// hook(M2) 복사본은 binding 유실(재현 페이지가 언로드 중 호출을 버림)로 stash에만
+// 남아 느린 다음 페이지(2.2초 지연)에서 회수된다. 같은 발사가 2건(E300)으로
+// 세어지면 안 된다.
+test('E2E: 늦게 회수된 hook 복사본이 route 복사본과 짝지어져 1건으로 센다', { timeout: 60000 }, async () => {
+  const spec = loadSpec(path.join(__dirname, '..', '..', 'examples', 'demo-shop-late-copy.eventproof.yaml'));
+  spec.base_url = `http://127.0.0.1:${PORT}`;
+  const { runs, events, decodeErrors, requests } = await runAll(spec);
+  const { findings } = judge(spec, runs, events, decodeErrors);
+  const got = events.filter((e) => e.name === 'late_exit');
+  assert.equal(got.length, 1, `late_exit 정확히 1건이어야 한다: ${JSON.stringify(got, null, 2)}`);
+  assert.equal(got[0]!.properties.exit_page, '/late-copy');
+  const reqs = requests.filter((r) => r.url.includes('en=late_exit'));
+  assert.equal(reqs.length, 1, `요청도 1건으로 짝지어져야 한다: ${JSON.stringify(reqs.map((r) => r.source))}`);
+  assert.equal(findings.some((f) => f.code === 'E300'), false, '가짜 E300이 뜨면 안 됨');
+  assert.deepEqual(findings, [], JSON.stringify(findings, null, 2));
+  assert.equal(exitCodeFor(spec, findings, runs), 0);
+});
+
 test('canonicalBodyKey: multipart↔urlencoded, JSON 키 순서, GA4 배치 줄 표기 차이를 흡수한다', () => {
   const boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW';
   const multipart = [

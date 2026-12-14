@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>늦은 복사본 재현</title></head>
+<body>
+<h1>늦은 복사본 재현</h1>
+<p data-testid="late-armed">이 페이지를 떠나면 pagehide에서 keepalive fetch가 나갑니다</p>
+<a href="/late-landing">느린 다음 페이지로</a>
+<script>
+  // 실제 환경의 binding 유실 흉내: 언로드 중 __eventproofCapture 호출은 버린다.
+  // 러너의 hook 복사본은 localStorage stash에만 남고, 다음 페이지에서 늦게 회수된다.
+  // 반면 keepalive fetch 자체는 route(M1)가 즉시 본다.
+  let unloading = false;
+  const origCapture = window.__eventproofCapture;
+  if (typeof origCapture === 'function') {
+    window.__eventproofCapture = (...args) => { if (!unloading) return origCapture(...args); };
+  }
+  window.addEventListener('pagehide', () => {
+    unloading = true;
+    const q = new URLSearchParams({ v: '2', tid: 'G-DEMO12345', cid: '123.456', en: 'late_exit' });
+    const body = new URLSearchParams({ 'epn.engagement_time_msec': '4200', 'ep.exit_page': '/late-copy' });
+    fetch('/g/collect?' + q.toString(), { method: 'POST', body, keepalive: true }).catch(() => {});
+  });
+</script>
+</body>
+</html>
