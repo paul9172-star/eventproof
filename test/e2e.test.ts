@@ -6,7 +6,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { loadSpec, parseSpec } from '../src/core/spec';
 import { exitCodeFor, judge } from '../src/core/judge';
-import { runAll } from '../src/runner/runner';
+import { chromium } from 'playwright-core';
+import { applyScreenshotInputMask, findChromium, runAll } from '../src/runner/runner';
 
 const PORT = 4187;
 let server: ChildProcess;
@@ -215,4 +216,80 @@ events:
   const out2 = await runAll(spec2);
   const findings2 = judge(spec2, out2.runs, out2.events, out2.decodeErrors).findings;
   assert.deepEqual(findings2.map((f) => f.code), ['E100'], JSON.stringify(findings2, null, 2));
+});
+
+// 스크린샷 개인정보 보호: 촬영 직전 입력 필드(input/textarea/select/password,
+// contenteditable, iframe·Shadow DOM 포함)를 블러 처리하고 촬영 후 원복한다.
+// 레이아웃을 바꾸지 않으므로 E010 가려짐 판정에도 영향이 없어야 한다.
+test('스크린샷 입력 필드 블러: 적용·복원, 값과 레이아웃 불변', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${PORT}/checkout?bugs=1`);
+    await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.id = 'shadow-host';
+      host.attachShadow({ mode: 'open' }).innerHTML = '<input id="shadow-input" value="shadow-secret">';
+      document.body.appendChild(host);
+      const frame = document.createElement('iframe');
+      frame.srcdoc = '<input id="frame-input" value="frame-secret">';
+      document.body.appendChild(frame);
+      const editable = document.createElement('div');
+      editable.contentEditable = 'true';
+      editable.textContent = 'editable-secret';
+      document.body.appendChild(editable);
+    });
+    await page.waitForTimeout(300);
+    const fieldState = () => page.evaluate(() => {
+      const sels = ['[data-testid=buyer-email]', '[data-testid=buyer-password]', '[data-testid=delivery-note]', '[data-testid=pay-method]'];
+      const fields = sels.map((s) => {
+        const el = document.querySelector(s) as HTMLInputElement;
+        const r = el.getBoundingClientRect();
+        return { filter: getComputedStyle(el).filter, color: getComputedStyle(el).color, value: el.value, x: r.x, y: r.y, w: r.width, h: r.height };
+      });
+      const shadow = document.querySelector('#shadow-host')!.shadowRoot!.querySelector('input')!;
+      const frameDoc = document.querySelector('iframe')!.contentDocument!;
+      const editable = document.querySelector('[contenteditable]') as HTMLElement;
+      const btn = document.querySelector('[data-testid=pay-button]')!.getBoundingClientRect();
+      const top = document.elementFromPoint(btn.left + btn.width / 2, btn.top + btn.height / 2);
+      return {
+        fields,
+        shadowFilter: getComputedStyle(shadow).filter,
+        frameFilter: getComputedStyle(frameDoc.querySelector('input')!).filter,
+        editableFilter: getComputedStyle(editable).filter,
+        covering: top?.className ?? '',
+      };
+    });
+    const before = await fieldState();
+    assert.ok(before.fields.every((f) => f.filter === 'none'), '적용 전에는 블러 없음');
+    const shotBefore = await page.screenshot({ type: 'png' });
+
+    const restore = await applyScreenshotInputMask(page);
+    const during = await fieldState();
+    for (const f of during.fields) {
+      assert.match(f.filter, /blur\(12px\)/, '입력 필드 블러 적용');
+      assert.equal(f.color, 'rgba(0, 0, 0, 0)', '텍스트 투명 처리');
+    }
+    assert.match(during.shadowFilter, /blur\(12px\)/, 'Shadow DOM 입력 필드 블러');
+    assert.match(during.frameFilter, /blur\(12px\)/, 'iframe 입력 필드 블러');
+    assert.match(during.editableFilter, /blur\(12px\)/, 'contenteditable 블러');
+    // 값·레이아웃·가려짐 판정 대상은 그대로여야 한다
+    assert.deepEqual(during.fields.map((f) => f.value), before.fields.map((f) => f.value), '값 불변');
+    assert.deepEqual(
+      during.fields.map((f) => [f.x, f.y, f.w, f.h]),
+      before.fields.map((f) => [f.x, f.y, f.w, f.h]),
+      '레이아웃 불변',
+    );
+    assert.match(String(during.covering), /cookie-banner/, '가려짐 상태 불변');
+    const shotDuring = await page.screenshot({ type: 'png' });
+    assert.notDeepEqual(shotDuring, shotBefore, '마스킹이 스크린샷 픽셀에 반영됨');
+
+    await restore();
+    const after = await fieldState();
+    assert.ok(after.fields.every((f) => f.filter === 'none'), '복원 후 블러 제거');
+    assert.equal(after.shadowFilter, 'none', 'Shadow DOM 복원');
+    assert.equal(after.frameFilter, 'none', 'iframe 복원');
+  } finally {
+    await browser.close().catch(() => {});
+  }
 });

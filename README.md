@@ -185,7 +185,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - **실 SDK 패킷**: 공식 SDK+가짜 ID, 벤더 전송 0건으로 캡처한 [픽스처](test/fixtures/sdk-packets.json)로 검증 — gtag.js purchase·배치·page_view/sign_up·user_properties(`up.`/`upn.`+`uid`는 meta), Amplitude 2.55.0 배치·Revenue 객체(`revenue_amount`의 `$price` 등 정규화, gzip 본문 포함)·그룹(`$groupidentify` 제외), Mixpanel 2.87.0 form `data=`JSON(기존 base64 가정 수정)·people/groups(`/engage/`·`/groups/` 비매칭, 슈퍼프로퍼티·그룹 값은 이벤트 속성). 재캡처: [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs)
 - **외부 실전**: 공개 사이트 70곳 중 정상 방문 52곳, GA4 패킷 16건 디코딩 100%(이벤트 17건), DoubleClick 경유 collect 미매칭 발견·수정. Amplitude/Mixpanel 실전 패킷은 미관찰, 택소노미 없어 판정 아닌 관찰 수준. 상세: [docs/external-field-test.md](docs/external-field-test.md)
 - **언로드 비콘·M3**: pagehide `sendBeacon` route bypass 재현 후 localStorage stash 회수+중복 제거로 URLSearchParams·Blob 본문 E2E 검증. M3 스텁 모드(`capture.mode: stub`) 중복 계상 없음 검증.
-- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로.
+- **로그인·PII**: `storage_state` 적용(상대경로=설정 파일 기준, 오류 시 설정 오류), `/mypage` E2E 검증. PII 마스킹은 산출물 전체(HTML·JSON·PR 코멘트·CLI·baseline)에 적용, 판정은 원본으로. 스크린샷(E010 등)은 촬영 직전 입력 필드(input/textarea/select/password·contenteditable, iframe·Shadow DOM 포함) 값을 블러+투명 처리하고 촬영 후 원복합니다(레이아웃·판정 불변, 마스킹 실패 시 촬영 생략).
 - **gtag demo**: wire 흉내판과 실제 gtag.js판(`/gtag-checkout`·`/gtag-cart`) 모두 버그 5종 같은 코드로 검출, 끄면 0건. SDK는 실행 시 CDN에서 받아 메모리 캐시(오프라인은 `EVENTPROOF_GTAG_FILE`), 가짜 ID·벤더 전송 0건. 러너 없이 직접 열지 마세요.
 
 ### 남은 한계
@@ -193,7 +193,7 @@ tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤�
 - GA4 커스텀 디멘션 미등록은 감지 불가(브라우저 밖 문제). 마케팅 픽셀·CMP, 모바일 앱, 서버사이드 이벤트는 범위 밖입니다.
 - 시나리오 종료 시 컨텍스트를 닫으며 발생하는 비콘은 회수 불가 — 언로드 이벤트는 `goto` 스텝으로 떠나며 검사하세요.
 - SDK 버전 변화·여전히 미캡처인 기능(예: Mixpanel 구형 클라이언트, Amplitude receipt 검증)은 형식이 다를 수 있고, 그 경우 `I900`+"신뢰할 수 없음"으로 남깁니다.
-- 로그인을 수행하지는 않으며 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식과 스크린샷 속 개인정보는 남을 수 있습니다.
+- 로그인을 수행하지는 않으며 만료 세션은 누락으로 보입니다. PII 마스킹은 패턴 기반이라 미지 형식은 남을 수 있고, 스크린샷은 입력 필드 값을 가리지만 일반 텍스트·이미지 속 개인정보까지는 가리지 못합니다.
 - gtag는 비이커머스 이벤트의 `items`를 버릴 수 있습니다. 택소노미에서 `items`가 필수인데 GA4 패킷에 없고 이벤트명이 GA4 이커머스 권장 이벤트(`view_cart`, `purchase` 등)가 아니면 E200 메시지에 이 가능성을 힌트로 붙입니다. 후속 이벤트 배치 지연은 스마트 웨이트(기본 상한 8초)가 기다리므로 수동 대기 스텝은 필요 없지만, 상한보다 늦게 오는 이벤트는 누락으로 판정됩니다.
 
 ## 라이선스

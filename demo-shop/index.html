@@ -28,6 +28,10 @@ if (path === '/cart') {
   if (bugs.has('3')) track('cart_view', { items: [{ id: 'sku_9', name: 'Shoes', price: 24000, quantity: 1 }] }); // B3 중복 발사
 } else if (path === '/checkout') {
   app.innerHTML = `<h1>결제</h1><p>합계 24,000원</p>
+    <label>이메일 <input data-testid="buyer-email" type="email" value="buyer@example.com"></label>
+    <label>비밀번호 <input data-testid="buyer-password" type="password" value="fake-password"></label>
+    <label>배송 메모 <textarea data-testid="delivery-note">서울시 어딘가 101동</textarea></label>
+    <label>결제 수단 <select data-testid="pay-method"><option>신용카드</option><option>계좌이체</option></select></label>
     <button data-testid="pay-button">결제하기</button><p data-testid="done" hidden>결제가 완료되었습니다</p>`;
   if (bugs.has('1')) { // B1 쿠키 배너가 결제 버튼을 덮음
     const banner = document.createElement('div');

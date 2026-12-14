@@ -396,6 +396,55 @@ export async function runAll(spec: Spec, opts: { scenarioIds?: string[]; tags?: 
   return { runs, events, decodeErrors, requests, stubUrl: stub?.url };
 }
 
+const SCREENSHOT_MASK_MARK = 'data-eventproof-screenshot-mask';
+const SCREENSHOT_MASK_CSS = `
+input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
+  filter: blur(12px) !important;
+  color: transparent !important;
+  caret-color: transparent !important;
+  text-shadow: none !important;
+}
+input::placeholder, textarea::placeholder { color: transparent !important; }
+`;
+
+/**
+ * 스크린샷 촬영 직전에 모든 프레임·Shadow DOM의 입력 필드 값을 블러/투명 처리한다.
+ * filter/color만 바꾸므로 레이아웃과 가려짐 판정에는 영향이 없고, 반환된 함수로 원복한다.
+ * 어느 프레임에서든 주입에 실패하면 개인정보가 남을 수 있어 예외를 던진다(호출자는 촬영을 생략).
+ */
+export async function applyScreenshotInputMask(page: Page): Promise<() => Promise<void>> {
+  const frames = page.frames();
+  const runInFrames = async (remove: boolean) => {
+    const results = await Promise.allSettled(frames.map((frame) => frame.evaluate(({ css, mark, remove: rm }) => {
+      const roots: (Document | ShadowRoot)[] = [document];
+      const walk = (root: Document | ShadowRoot) => {
+        root.querySelectorAll('*').forEach((el) => {
+          if (el.shadowRoot) { roots.push(el.shadowRoot); walk(el.shadowRoot); }
+        });
+      };
+      walk(document);
+      for (const root of roots) {
+        root.querySelectorAll(`style[${mark}]`).forEach((s) => s.remove());
+        if (!rm) {
+          const style = document.createElement('style');
+          style.setAttribute(mark, '');
+          style.textContent = css;
+          (root instanceof Document ? (root.head ?? root.documentElement) : root).appendChild(style);
+        }
+      }
+      // 스타일이 실제 페인트에 반영된 뒤 촬영하도록 두 프레임 기다린다
+      return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, { css: SCREENSHOT_MASK_CSS, mark: SCREENSHOT_MASK_MARK, remove })));
+    return results;
+  };
+  const applied = await runInFrames(false);
+  if (applied.some((r) => r.status === 'rejected')) {
+    await runInFrames(true).catch(() => {});
+    throw new Error('스크린샷 입력 필드 마스킹 주입 실패');
+  }
+  return async () => { await runInFrames(true).catch(() => {}); };
+}
+
 /** 클릭 전 가려짐 검사: 중심점 elementFromPoint + 9점 샘플로 가려진 비율 추정. force 클릭은 하지 않는다. */
 async function detectBlocked(page: Page, selector: string, screenshotDir: string | undefined, scenarioId: string, stepIndex: number): Promise<BlockedStep | null> {
   const el = await page.$(selector);
@@ -429,7 +478,9 @@ async function detectBlocked(page: Page, selector: string, screenshotDir: string
 
   let screenshotPath: string | undefined;
   let screenshotDataUrl: string | undefined;
+  let restoreMask: (() => Promise<void>) | undefined;
   try {
+    restoreMask = await applyScreenshotInputMask(page);
     const buf = await page.screenshot({ type: 'png' });
     screenshotDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
     if (screenshotDir) {
@@ -437,6 +488,7 @@ async function detectBlocked(page: Page, selector: string, screenshotDir: string
       screenshotPath = path.join(screenshotDir, `${scenarioId}-step${stepIndex}-blocked.png`);
       fs.writeFileSync(screenshotPath, buf);
     }
-  } catch { /* 스크린샷 실패가 판정을 막지 않는다 */ }
+  } catch { /* 스크린샷/마스킹 실패가 판정을 막지 않는다 (마스킹 실패 시 촬영 생략) */ }
+  finally { await restoreMask?.().catch(() => {}); }
   return { stepIndex, selector, covering: info.covering, coveragePct: Math.max(info.pct, 1), screenshotPath, screenshotDataUrl };
 }
